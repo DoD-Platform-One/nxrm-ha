@@ -1,0 +1,20 @@
+{{- if and .Values.istio.enabled .Values.istio.hardened.enabled (eq .Values.istio.hardened.outboundTrafficPolicyMode "REGISTRY_ONLY") }}
+apiVersion: networking.istio.io/v1beta1
+kind: ServiceEntry
+metadata:
+  name: {{ include "nexus.fullname" . }}-sonatype
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  hosts:
+  - repo1.maven.org
+  - repository.sonatype.org
+  - oss.sonatype.org
+  ports:
+  - number: 443
+    name: https
+    protocol: HTTPS
+  location: MESH_EXTERNAL
+  resolution: DNS
+{{- end }}

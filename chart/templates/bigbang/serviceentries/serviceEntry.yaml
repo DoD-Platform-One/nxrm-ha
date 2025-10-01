@@ -1,0 +1,16 @@
+{{- if and .Values.istio.enabled .Values.istio.hardened.enabled .Values.istio.hardened.customServiceEntries }}
+{{- range $entry := .Values.istio.hardened.customServiceEntries }}
+{{- if $entry.enabled }}
+---
+apiVersion: networking.istio.io/v1beta1
+kind: ServiceEntry
+metadata:
+  name: {{ $entry.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" $ | nindent 4 }}
+spec:
+  {{- toYaml $entry.spec | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}

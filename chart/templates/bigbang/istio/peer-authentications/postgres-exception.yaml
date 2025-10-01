@@ -1,0 +1,17 @@
+{{ if and .Values.istio.enabled (eq .Values.istio.mtls.mode "STRICT") .Values.postgresql.install }}
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: nexus-postgresql-exception
+  namespace: {{ .Release.Namespace }}
+spec:
+  mtls:
+    mode: {{ .Values.istio.mtls.mode }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgresql
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  portLevelMtls:
+    "5432":
+      mode: PERMISSIVE
+{{- end }}

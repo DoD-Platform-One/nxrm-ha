@@ -1,0 +1,26 @@
+{{- if and .Values.istio.enabled .Values.nexus.docker.enabled }}
+{{- $fullName := include "nexus.fullname" . -}}
+{{- range $registry := .Values.nexus.docker.registries }}
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: {{ $fullName | trunc 49 }}-docker-{{ $registry.port }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" $ | nindent 4 }}
+spec:
+  gateways:
+  {{- range $.Values.istio.nexus.gateways }}
+    - {{ . }}
+  {{- end }}
+  hosts:
+  - {{ tpl $registry.host $ | quote }}
+  http:
+  - route:
+    - destination:
+        port:
+          number: {{ $registry.port }}
+        host: {{ $fullName | trunc 49 }}-docker-{{ $registry.port }}.{{ $.Release.Namespace }}.svc.cluster.local
+{{- end }}
+{{- end }}

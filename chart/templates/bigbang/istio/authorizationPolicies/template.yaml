@@ -1,0 +1,17 @@
+{{- if and .Values.istio.enabled .Values.istio.hardened.enabled .Values.istio.hardened.customAuthorizationPolicies }}
+{{- range $policy := .Values.istio.hardened.customAuthorizationPolicies }}
+---
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ $policy.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" $ | nindent 4 }}
+    {{- if $policy.labels }}
+    {{- toYaml $policy.labels | nindent 4 }}
+    {{- end }}
+spec:
+  {{- toYaml $policy.spec | nindent 2 }}
+{{- end }}
+{{- end }}

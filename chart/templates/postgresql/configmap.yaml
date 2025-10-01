@@ -1,0 +1,20 @@
+{{- if and .Values.postgresql.install .Values.postgresql.primary.extendedConfiguration }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.postgresql.fullnameOverride }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgresql
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: nexus-repository-manager
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  init.sql: |
+    -- Enable required extensions
+    CREATE EXTENSION IF NOT EXISTS pg_trgm;
+    
+    -- Apply extended configuration
+    {{ .Values.postgresql.primary.extendedConfiguration | nindent 4 }}
+{{- end }}

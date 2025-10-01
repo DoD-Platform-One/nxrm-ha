@@ -1,0 +1,145 @@
+{{- if .Values.nexus.repository.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  name: {{ include "nexus.fullname" . }}-repo
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.selectorLabels" . | nindent 8 }}
+        job: repo
+    spec:
+      activeDeadlineSeconds: 90
+      {{- $secret := .Values.upstream.statefulset.imagePullSecrets.secret }}
+      {{- $existingName := .Values.upstream.statefulset.imagePullSecrets.existingSecret.name }}
+      {{- if or $secret $existingName }}
+      imagePullSecrets:
+        {{- if $secret }}
+        - name: {{ include "nexus.fullname" . }}-imagepullsecret
+        {{- else if $existingName }}
+        - name: {{ $existingName }}
+        {{- end }}
+      {{- else if .Values.upstream.statefulset.imagePullSecrets.existingSecret.enabled }}
+      imagePullSecrets:
+        - name: private-registry
+      {{- end }}
+      {{- if .Values.upstream.statefulset.securityContext }}
+      securityContext:
+        {{ toYaml .Values.upstream.statefulset.securityContext | nindent 8 }}
+      {{- end }}
+      restartPolicy: Never
+      serviceAccountName: {{ include "nexus.serviceAccountName" . }}
+      containers:
+      - name: repo
+        image: "{{ .Values.job_image.repository }}:{{ .Values.job_image.tag }}"
+        imagePullPolicy: {{ .Values.job_image.pullPolicy }}
+        securityContext:
+          {{- toYaml .Values.upstream.statefulset.containerSecurityContext | nindent 10 }}
+        command:
+          - sh
+        args:
+          - -c
+          - |
+            set -e  # Exit immediately if a command exits with a non-zero status
+            
+            BASE_URL="http://{{ .Values.upstream.fullnameOverride }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.upstream.statefulset.container.containerPort }}"
+            
+            # Wait for Nexus service to be ready
+            echo "Waiting for Nexus service at $BASE_URL to be ready..."
+            for i in $(seq 1 30); do
+              if curl -s -f -m 5 "${BASE_URL}/"; then
+                echo "Nexus service is ready."
+                break
+              fi
+              echo "Nexus not ready yet, sleeping... (attempt $i/30)"
+              sleep 10
+              if [ $i -eq 30 ]; then
+                echo "Timed out waiting for Nexus service to be ready"
+                exit 1
+              fi
+            done
+            
+            echo "[+] Creating repositories using REST API at $BASE_URL"
+            
+            {{- if not .Values.nexus.blobstores.enabled }}
+            # When blobstores.enabled is false, ensure default blobstore exists for repositories
+            # This handles the HA mode case where default blobstore is not auto-created
+            echo "[+] Blobstore management disabled, checking for default blobstore..."
+            BLOB_STATUS=$(curl -s -o /dev/null -w '%{http_code}' \
+                -u admin:"$API_CREDENTIALS" \
+                "$BASE_URL/service/rest/v1/blobstores/file/default" \
+                -H "accept: application/json")
+            
+            if [ $BLOB_STATUS -ne 200 ]; then
+              echo "[+] Default blobstore does not exist, creating it..."
+              curl -s -X POST \
+                  -u admin:"$API_CREDENTIALS" \
+                  "$BASE_URL/service/rest/v1/blobstores/file" \
+                  -H "Content-Type: application/json" \
+                  -d '{"name":"default","type":"file","path":"/nexus-data/blobs/default"}' || {
+                    echo "[!] Warning: Failed to create default blobstore, continuing anyway..."
+                  }
+              echo "[+] Default blobstore created successfully"
+            else
+              echo "[+] Default blobstore already exists"
+            fi
+            {{- else }}
+            echo "[+] Blobstore management enabled, skipping default blobstore creation (handled by blobstore job)"
+            {{- end }}
+            
+            # repo creation
+            {{- range .Values.nexus.repository.repo }}
+            echo "[+] Checking for repository {{ .name }} ({{ .format }}/{{ .type }})"
+            STATUS=$(curl -v -X GET -s -o /dev/null -w '%{http_code}' \
+                -u admin:"$API_CREDENTIALS" \
+                "$BASE_URL/service/rest/v1/repositories/{{ .format }}/{{ .type }}/{{ .name }}" \
+                -H "accept: application/json" \
+                -H "Content-Type: application/json" \
+            )
+            
+            echo "[+] Repository status: $STATUS"
+            if [ $STATUS -eq 200 ]
+            then
+              echo "[+] Repository {{ .name }} already exists - skipping update"
+              # No need to update, just continue to the next repository
+              # This makes the job idempotent and prevents 405 errors when repo already exists
+            else
+              echo "[+] Repository does not exist, creating {{ .name }}"
+              curl -v --fail --retry-delay 5 --retry-max-time 60 --retry 10 --retry-connrefused -X POST \
+                  -u admin:"$API_CREDENTIALS" \
+                  "$BASE_URL/service/rest/v1/repositories/{{ .format }}/{{ .type }}" \
+                  -H "accept: application/json" \
+                  -H "Content-Type: application/json" \
+                  -d {{ .repo_data | toJson | quote }}
+                  
+              if [ $? -ne 0 ]; then
+                echo "[!] Failed to create repository {{ .name }}"
+                exit 1
+              fi
+            fi
+            {{- end }}
+            echo "[+] Successfully created/updated all repositories"
+            exit 0
+        
+        env:
+        - name: API_CREDENTIALS
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "nexus.adminSecretName" . }}
+              key: nexus-admin-password
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+{{- end }}

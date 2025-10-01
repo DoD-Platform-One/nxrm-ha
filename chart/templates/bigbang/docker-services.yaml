@@ -1,0 +1,21 @@
+{{- if .Values.nexus.docker.enabled }}
+{{- range $registry := .Values.nexus.docker.registries }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "nexus.fullname" $ | trunc 49 }}-docker-{{ $registry.port }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" $ | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - port: {{ $registry.port }}
+      targetPort: {{ $registry.port }}
+      protocol: TCP
+      name: docker-{{ $registry.port }}
+  selector:
+    {{- include "nexus.selectorLabels" $ | nindent 4 }}
+{{- end }}
+{{- end }}

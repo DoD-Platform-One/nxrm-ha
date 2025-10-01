@@ -1,0 +1,11 @@
+{{- if .Values.nexus.repository.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nexus.fullname" . }}-repo
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+data:
+  repos: {{ .Values.nexus.repository.repo | toJson | quote }}
+{{- end }}

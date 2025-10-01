@@ -1,0 +1,32 @@
+{{- if .Values.sso.enabled -}}
+{{- $idpData := deepCopy .Values.sso.idp_data -}}
+{{- /* Auto-populate attribute fields if missing or empty */ -}}
+{{- if or (not (hasKey $idpData "usernameAttribute")) (eq $idpData.usernameAttribute "") -}}
+  {{- $_ := set $idpData "usernameAttribute" ($idpData.username | default "username") -}}
+{{- end -}}
+{{- if or (not (hasKey $idpData "firstNameAttribute")) (eq $idpData.firstNameAttribute "") -}}
+  {{- $_ := set $idpData "firstNameAttribute" ($idpData.firstName | default "firstName") -}}
+{{- end -}}
+{{- if or (not (hasKey $idpData "lastNameAttribute")) (eq $idpData.lastNameAttribute "") -}}
+  {{- $_ := set $idpData "lastNameAttribute" ($idpData.lastName | default "lastName") -}}
+{{- end -}}
+{{- if or (not (hasKey $idpData "emailAttribute")) (eq $idpData.emailAttribute "") -}}
+  {{- $_ := set $idpData "emailAttribute" ($idpData.email | default "email") -}}
+{{- end -}}
+{{- if or (not (hasKey $idpData "groupsAttribute")) (eq $idpData.groupsAttribute "") -}}
+  {{- $_ := set $idpData "groupsAttribute" ($idpData.groups | default "groups") -}}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nexus.fullname" . }}-sso
+  labels: {{- include "nexus.labels" . | nindent 4 }}
+{{- if .Values.upstream.nexus.extraLabels }}
+  {{- with .Values.upstream.nexus.extraLabels }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+data:
+  idp-metadata: {{ $idpData | toJson | quote }}
+  role: {{ .Values.sso.role | toJson | quote }}
+{{- end }}
