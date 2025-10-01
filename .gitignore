@@ -34,3 +34,9 @@ ignore/*
 .history/
 
 
+
+# Cypress test artifacts
+chart/tests/cypress/screenshots/
+chart/tests/cypress/videos/
+chart/tests/node_modules/
+chart/tests/package-lock.json

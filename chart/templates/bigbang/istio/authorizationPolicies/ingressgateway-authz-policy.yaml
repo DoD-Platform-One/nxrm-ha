@@ -1,0 +1,27 @@
+{{- if and .Values.istio.enabled .Values.istio.hardened.enabled -}}
+{{- range .Values.istio.nexus.gateways -}}
+{{- $gatewayParts := split "/" . }}
+{{- $namespace := $gatewayParts._0 }}
+{{- $name := $gatewayParts._1 }}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: nexus-{{ $name }}-ingressgateway-authz-policy
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" $ | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "nexus.selectorLabels" $ | nindent 6 }}
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        namespaces:
+        - {{ $namespace }}
+        principals:
+        - "cluster.local/ns/{{ $namespace }}/sa/{{ $name }}-ingressgateway-service-account"
+---
+{{ end -}}
+{{- end }}

@@ -1,0 +1,15 @@
+{{- if .Values.nexus.repository.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nexus.fullname" . }}-realms
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+data:
+  {{- if and .Values.sso.enabled .Values.upstream.secret.license.licenseSecret.enabled }}
+  realms: '[{{ join "\",\"" .Values.realms | printf "\"%s\""}}, "SamlRealm"]'
+  {{- else }}
+  realms: '[{{ join "\",\"" .Values.realms | printf "\"%s\""}}]'
+  {{- end }}
+{{- end }}

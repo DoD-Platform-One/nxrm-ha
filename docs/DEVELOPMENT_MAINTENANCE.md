@@ -2,120 +2,322 @@
 
 ### See [bb MR testing](./docs/test-package-against-bb.md) for details regarding testing changes against bigbang umbrella chart
 
-There are certain integrations within the bigbang ecosystem and this package that require additional testing outside of the specific package tests ran during CI.  This is a requirement when files within those integrations are changed, as to avoid causing breaks up through the bigbang umbrella.  Currently, these include changes to the istio implementation within the package (see: [istio templates](./chart/templates/bigbang/istio/), [network policy templates](./chart/templates/bigbang/networkpolicies/), [service entry templates](./chart/templates/bigbang/serviceentries/)).
+There are certain integrations within the bigbang ecosystem and this package that require additional testing outside of the specific package tests ran during CI.  This is a requirement when files within those integrations are changed, as to avoid causing breaks up through the bigbang umbrella.  Currently, these include changes to the istio implementation within nexus (see: [istio templates](./chart/templates/bigbang/istio/), [network policy templates](./chart/templates/bigbang/networkpolicies/), [service entry templates](./chart/templates/bigbang/serviceentries/)).
 
 Be aware that any changes to files listed in the [Modifications made to upstream chart](#modifications-made-to-upstream-chart) section will also require a codeowner to validate the changes using above method, to ensure that they do not affect the package or its integrations adversely.
 
-Be sure to also test against monitoring locally as it is integrated by default with these high-impact service control packages, and needs to be validated using the necessary chart values beneath `istio.hardened` block with `monitoring.enabled` set to true as part of your [dev-overrides.yaml](./docs/dev-overrides.yaml).
+Be sure to also test against monitoring locally as it is integrated by default with these high-impact service control packages, and needs to be validated using the necessary chart values beneath `istio.hardened` block with `monitoring.enabled` set to true as part of your dev-overrides.yaml
 
-# How to upgrade the Package chart
+# Upgrading to a new version
 
-BigBang makes modifications to the upstream helm chart. The full list of changes is at the end of  this document.
+The below details the steps required to update to a new version of the Nexus package.
 
-1. Read release notes from upstream [CHANGEME](). Be aware of changes that are included in the upgrade, you can find those by [comparing the current and new revision CHANGEME](). Take note of any manual upgrade steps that customers might need to perform, if any.
-1. Do diff of [upstream chart CHANGEME]() between old and new release tags to become aware of any significant chart changes. A graphical diff tool such as [Meld](https://meldmerge.org/) is useful. You can see where the current helm chart came from by inspecting `/chart/Kptfile`.
-1. Create a development branch and merge request tied to the Repo1 issue created for the package upgrade.  The association between the branch and the issue can be made by prefixing the branch name with the issue number, e.g. `56-update-package`. DO NOT create a branch if working `renovate/ironbank`. Continue edits on `renovate/ironbank`.
-1. From the root of this repository, sync the BigBang package chart with the upstream chart using `kpt pkg update chart@<target version> --strategy alpha-git-patch`.  Please note that `kpt` > v1.0.0 does *NOT* support this update strategy, and the latest `kpt` version that does is `0.39.2`. If you encounter any issue with `kpt` trying to retrieve the new chart, you may need to clear the `kpt` cache by running `rm -rf ~/.kpt/*`
-1. Resolve any conflicts that may occur during the `kpt pkg update` process. A graphical diff tool like [Meld](https://meldmerge.org/) is useful. Reference the "Modifications made to upstream chart" section below. Be careful not to overwrite Big Bang Package changes that need to be kept. Note that some files will have combinations of changes that you will overwrite and changes that you keep. Stay alert. The hardest file to update is the `/chart/values.yaml` because the changes are many and complicated.  Once conflicts have been resolved, use `git add` to add the files with resolved conflicts before running `git am --continue` to proceed.
-1. Delete all the `/chart/charts/*.tgz` files and the `/chart/requirements.lock`. You will replace these files in a later step.
-1. In `/chart/requirements.yaml` update the gluon library to the latest version.
-1. Run a helm dependency command to update the `chart/charts/*.tgz` archives and create a new requirements.lock file. You will commit the tar archives along with the requirements.lock that was generated.
+# Note, Nexus does not track an upstream Helm Chart repository. We maintain this chart ourselves. The upstream chart was archived/no longer supported
 
-    ```bash
-    helm dependency update ./chart
-    ```
+1. Create a development branch and merge request from the Gitlab issue.
 
-1. In `/chart/values.yaml` update all the image tags to the new version.
-1. Update `/CHANGELOG.md` with an entry for "upgrade to app version X.X.X chart version X.X.X-bb.X". Or, whatever description is appropriate.
-1. Update the `/README.md` following the [gluon library script](https://repo1.dso.mil/platform-one/big-bang/apps/library-charts/gluon/-/blob/master/docs/bb-package-readme.md).
-1. Update `/chart/Chart.yaml` to the appropriate versions. The annotation version should match the `appVersion`.
+1. In `chart/Chart.yaml` update gluon to the latest version and run `helm dependency update chart` from the top level of the repo to package it up.
+
+1. Modify the `image.tag` value in `chart/values.yaml` to point to the newest version of Nexus.
+1. Update `chart/Chart.yaml` to the appropriate versions. The annotation version should match the ```appVersion```.
 
     ```yaml
     version: X.X.X-bb.X
     appVersion: X.X.X
     annotations:
-      dev.bigbang.mil/applicationVersions: |
-        - CHANGEME: X.X.X
+      bigbang.dev/applicationVersions: |
+        - Nexus: X.X.X
     ```
 
-1. Update `annotations.helm.sh/images` section in `/chart/Chart.yaml` to fix references to updated packages (if needed).
-1. Use a development environment to deploy and test. See more detailed testing instructions below. Also test an upgrade by deploying the old version first and then deploying the new version.
-1. When the Package pipeline runs expect the cypress tests to fail due to UI changes. It is usually necessary to run the cypress tests locally in order to troubleshoot a failing test. The following steps are about how to set up local cypress testing. There is not good documentation anywhere else so it is included here.
-    1. [Install a current version of cypress](https://docs.cypress.io/guides/getting-started/installing-cypress#npm-install) on your workstation.
-    1. Make a sibling directory named `cypress` next to where you have the repo cloned.
+1. Update `CHANGELOG.md` adding an entry for the new version and noting all changes (at minimum should include `Updated Nexus to x.x.x`).
+1. Generate the `README.md` updates by following the [guide in gluon](https://repo1.dso.mil/platform-one/big-bang/apps/library-charts/gluon/-/blob/master/docs/bb-package-readme.md).
+1. Open an MR in "Draft" status and validate that CI passes. This will perform a number of smoke tests against the package, but it is good to manually deploy to test some things that CI doesn't.
+1. Once all manual testing is complete take your MR out of "Draft" status and add the review label.
 
-        ```bash
-        mkdir cypress
-        ls -l
-        drwxrwxr-x cypress
-        drwxrwxr-x CHANGEME
-        ```
+# How to test Nexus
 
-        Inside the cypress directory create a symbolic link named `integration` that points to the cypress tests inside the package repo.
+Big Bang has added several CaC (configuration as code) jobs to automate certain configurations that the upstream Nexus Helm chart does not support. Nexus upgrades could break the CaC jobs (which are not currently tested in CI). Note that you will need a license to test the SSO job. The CaC job for repo creation does not require a license. Big Bang has a license for development/testing purposes, which is located in S3 under `bb-licenses`.
 
-        ```bash
-        cd cypress
-        ln -s ../CHANGEME/chart/tests/cypress integration
-        ls -l
-        lrwxrwxrwx integration -> ../CHANGEME/chart/tests/cypress/
-        cd ..
-        ```
+## Available CaC Jobs
 
-    1. Export the environment variables that are needed by the cypress test. Reference the `bbtests:` at the end of `/chart/values.yaml`.
+The following Configuration as Code jobs are available:
 
-        ```bash
-        export cypress_url=https://CHANGEME.dev.bigbang.mil
-        CHANGEME=add more env vars as needed
-        ```
+- **SAML SSO Job** (`saml.yaml`): Configures SAML identity provider metadata and creates user roles for SSO authentication. Requires Pro license.
+- **Repository Job** (`repository.yaml`): Creates and configures Nexus repositories based on values configuration. Works with OSS license.
+- **Accept EULA Job** (`accept-eula.yaml`): Automatically accepts the Nexus End User License Agreement. Works with OSS license.
+- **Create Metrics User Job** (`create-metrics-user.yaml`): Creates a dedicated user for Prometheus metrics collection. Works with OSS license.
+- **Proxy Configuration Job** (`proxy.yaml`): Configures HTTP/HTTPS proxy settings for outbound connections. Works with OSS license.
 
-    1. Run cypress from the parent directory of the package and cypress directories.
+## Proxy Configuration
 
-        ```bash
-        cypress
-        ```
+The proxy configuration feature allows Nexus to route outbound HTTP/HTTPS traffic through a corporate proxy server. This is useful for environments where direct internet access is restricted.
 
-    1. When Cypress launches select the same directory where you ran cypress and you should see the cypress tests listed. Run them manually, in order, one at a time.
-    1. Investigate and fix errors in the cypress tests. You can run a separate browser with developer tools to find out names of elements on each page.
-1. Update the `/README.md` and `/CHANGELOG.md` again if you have made any additional changes during the upgrade/testing process.
+### Enabling Proxy Configuration
 
-# Testing new version
+To enable proxy configuration, add the following to your values:
 
-1. Create a k8s dev environment. One option is to use the Big Bang [k3d-dev.sh](https://repo1.dso.mil/platform-one/big-bang/bigbang/-/tree/master/docs/developer/scripts) with no arguments which will give you the default configuration. The following steps assume you are using the script.
-1. Follow the instructions at the end of the script to connect to the k8s cluster and install flux.
-   1. Deploy CHANGEME with the dev values overrides from [docs/dev-overrides.yaml](./dev-overrides.yaml). Core apps are disabled for quick deployment.
-   1. Example helm upgrade command (run from within your local checkout of the `bigbang` repository):
+```yaml
+proxy:
+  enabled: true
+  request:
+    tid: 1
+    action: coreui_HttpSettings
+    method: update
+    type: rpc
+    data:
+    - httpEnabled: true
+      httpHost: "your-proxy-host"
+      httpPort: 8080
+      httpsEnabled: true
+      httpsHost: "your-proxy-host" 
+      httpsPort: 8080
+      nonProxyHosts:
+        - "localhost"
+        - "127.0.0.1"
+        - "*.internal.company.com"
+        - "*.svc.cluster.local"
+```
 
-    ```shell
-    helm upgrade -n bigbang --create-namespace --install \
-     bigbang ./chart \
-     -f https://repo1.dso.mil/big-bang/bigbang/-/raw/master/tests/test-values.yaml \
-     -f https://repo1.dso.mil/big-bang/product/packages/CHANGEME/-/raw/main/docs/dev-overrides.yaml \
-     --set addons.CHANGEME.git.branch=YOUR-WORKING-BRANCH-NAME-HERE
-   ```
+The proxy job runs as a post-install/post-upgrade hook with weight "20" and includes proper cleanup policies.
 
-1. Access CHANGEME UI from a browser and login with SSO (to learn about deploying CHANGEME with a dev version of Keycloak, see [keycloak-dev.md](./keycloak-dev.md)).
 
-1. CHANGEME: Add more steps here
+## Test Basic Functionality, Repo Job, and Monitoring
 
-1. Perform a manual upgrade test. First deploy the current version. Then deploy your development branch. Verify that the upgrade is successful.
-1. Retest with monitoring and logging enabled. Verify that the logging and monitoring are working.
+Deploy with the following Big Bang override values, in addition to (from the BB repo) ./docs/assets/configs/examples/policy-overrides-k3d.yaml, to test the repo job and monitoring interaction:
 
-# Modifications made to upstream chart
+```yaml
+addons:
+  nxrm-ha:
+    enabled: true
+    git:
+      tag: null
+      branch: "name-of-your-development-branch"
+    values:
+      realms:
+          - NexusAuthenticatingRealm
+          - LdapRealm
+          - NpmToken
+      nexus:
+        docker:
+          enabled: true
+          registries:
+            - host: containers.dev.bigbang.mil
+              port: 5000
+        repository:
+          enabled: true
+          repo:
+            - name: "containers"
+              format: "docker"
+              type: "hosted"
+              repo_data:
+                name: "containers"
+                online: true
+                storage:
+                  blobStoreName: "default"
+                  strictContentTypeValidation: true
+                  writePolicy: "allow_once"
+                cleanup:
+                  policyNames:
+                    - "string"
+                component:
+                  proprietaryComponents: true
+                docker:
+                  v1Enabled: false
+                  forceBasicAuth: true
+                  httpPort: 5000
+```
 
-This is a high-level list of modifications that Big Bang has made to the upstream helm chart. You can use this as as cross-check to make sure that no modifications were lost during the upgrade process.
+1. Log in as admin and run through the setup wizard to set an admin password and disable anonymous access. If you change the admin password from what is in the secret, it will break the metrics job on subsequent reconciliation attempts.
+1. Locally run `docker login containers.dev.bigbang.mil` using the username `admin` and password that you setup. Make sure that you have added `containers.dev.bigbang.mil` to your `/etc/hosts` file along with the other hostnames.
+1. Locally run `docker tag alpine containers.dev.bigbang.mil/alpine` (or tag a similar small image) then push that image with `docker push containers.dev.bigbang.mil/alpine`. Validate the image pushes successfully which will confirm our repo job setup the docker repo.
+1. Navigate to the Prometheus target page (<https://prometheus.dev.bigbang.mil/targets>) and validate that the Nexus target shows as up.
 
-## chart/templates/bigbang/*
+> NOTE: The realms can be configured by passing in the realm values to the array.
+>
+>- NexusAuthenticatingRealm
+>- SamlRealm *+
+>- ConanToken
+>- Crowd *
+>- DefaultRole
+>- DockerToken
+>- LdapRealm
+>- NpmToken
+>- NuGetApiKey
+>- rutauth-realm
+>- User-Token-Realm *
+>
+> Those designated with a `*` require the PRO version license, `+` will be auto set when `sso.enabled: true`
 
-Everything under this directory is a modification to the upstream chart.  The files are modified to work with the Big Bang umbrella chart.  The files are also modified to work with the Istio service mesh.  The Istio modifications are not upstreamed to the original chart.
+## Test SSO Job
 
-- `dashboards` - Grafana dashboards.  This is a low-impact integration.
-- `istio/` - Istio configuration.  This is a high-impact integration and requires additional testing when changes are made.
-  - `authorization-policies/` - Istio authorization policies.  This is a high-impact integration and requires additional testing when changes are made.
-  - `peer-authentication/` - Istio peer authentication policies.  This is a high-impact integration and requires additional testing when changes are made.
-  - `service-entries/` - Istio service entries.  This is a high-impact integration and requires additional testing when changes are made.
-  - `sidecars/` - Istio sidecars.  This is a high-impact integration and requires additional testing when changes are made.
-  - `virtual-services/` - Istio virtual services.  This is a high-impact integration and requires additional testing when changes are made.
-- `networkpolicies/` - Network policies.  This is a high-impact integration and requires additional testing when changes are made.
-- `tests/`
+SSO Job testing will require your own deployment of Keycloak because you must change the client settings. This cannot be done with P1 login.dso.mil because we don't have admin privileges to change the config there.
 
-- CHANGEME: Add more files here
+Follow the instructions from the corresponding `DEVELOPMENT_MAINTENANCE.md` testing instructions in the Keycloak Package to deploy Keycloak. Then deploy Nexus with the following values (note the `idpMetadata` value must be filled in with your Keycloak's information and `license_key` from the license file):
+
+```yaml
+sso:
+  saml:
+    # Fill this in with the result from `curl https://keycloak.dev.bigbang.mil/auth/realms/baby-yoda/protocol/saml/descriptor ; echo`
+    metadata: 'xxxxxxxxxxxxxxx'
+
+addons:
+  nxrm-ha:
+    enabled: true
+    git:
+      tag: null
+      branch: "name-of-your-development-branch"
+    values:
+      upstream:
+        statefulset:
+          replicaCount: 3
+          clustered: true
+          container:
+            env:
+              nexusDBName: nexus
+              nexusDBPort: 5432
+              install4jAddVmParams: "-Xms2703m -Xmx2703m -Dnexus.datastore.nexus.maximumPoolSize=80"
+              jdbcUrlParams: null # Must start with a '?' e.g. "?foo=bar&baz=foo"
+              zeroDowntimeEnabled: false
+        postgresql:
+          primary:
+            extendedConfiguration: |
+              max_connections = 350
+        # -- Base64 encoded license file.
+        # cat ./sonatype-license-XXXX-XX-XXXXXXXXXX.lic | base64 -w 0 ; echo
+        secret:
+          license:
+            licenseSecret:
+              enabled: true
+              fileContentsBase64: "<base64-encoded-license>"
+      sso:
+        enabled: true
+        idp_data:
+          entityId: "https://nexus.dev.bigbang.mil/service/rest/v1/security/saml/metadata"
+          username: "username"
+          firstName: "firstName"
+          lastName: "lastName"
+          email: "email"
+          groups: "groups"
+        role:
+          - id: "Nexus"
+            name: "Keycloak Nexus Group"
+            description: "unprivilaged users"
+            privileges: []
+            roles: []
+          - id: "Nexus-Admin"
+            name: "Keycloak Nexus Admin Group"
+            description: "keycloak users as admins"
+            privileges:
+              - "nx-all"
+            roles:
+              - "nx-admin"
+```
+
+Once Nexus is up and running complete the following steps to properly configure the Keycloak client:
+
+1. Get the Nexus x509 cert from Nexus Admin UI (after logging in as admin you can get this from <https://nexus.dev.bigbang.mil/service/rest/v1/security/saml/metadata> inside of the `X509Certificate` XML section).
+1. Copy and paste the Nexus single line cert into a text file and save it:
+
+    ```bash
+    vi nexus-x509.txt
+    ```
+
+    Add the following content
+
+    ```console
+    -----BEGIN CERTIFICATE-----
+    put-single-line-nexus-x509-certificate-here
+    -----END CERTIFICATE-----
+    ```
+
+1. Make a valid pem file with proper wrapping at 64 characters per line
+
+     ```bash
+     fold -w 64 nexus-x509.txt > nexus.pem
+     ```
+
+1. In Keycloak go to the Nexus client and on the Keys tab (<https://keycloak.dev.bigbang.mil/auth/admin/master/console/#/realms/baby-yoda/clients/f975a475-89c7-43bc-bddb-c9d974ff5ac3/saml/keys>) import the nexus.pem file in both places, setting the archive format as Certificate PEM.
+
+Return to Nexus and validate you are able to login via SSO.
+
+# BigBang Integrations
+
+This chart uses a **passthrough subchart pattern** where the upstream Nexus Repository Manager chart is included as a dependency, and BigBang-specific integrations are added through additional templates and configuration. This approach allows us to maintain upstream compatibility while providing enterprise-grade integrations.
+
+**Important**: These are BigBang integrations and extensions, not modifications to the upstream chart. The upstream chart remains untouched.
+
+## Chart Structure
+
+### Dependencies (`Chart.yaml`)
+- **Nexus Repository Manager**: Upstream Sonatype chart as dependency
+- **Gluon**: BigBang library chart for testing and common patterns  
+- **PostgreSQL**: Embedded database for High Availability mode
+
+### BigBang-Specific Templates (`templates/bigbang/`)
+
+#### Service Mesh Integration (`templates/bigbang/istio/`)
+- **VirtualService**: External routing and ingress configuration
+- **AuthorizationPolicies**: Granular access control (intra-namespace, monitoring, ingress)
+- **PeerAuthentication**: mTLS configuration and exceptions for metrics/postgres
+- **Sidecar**: Resource optimization for sidecar proxy
+
+#### Observability (`templates/bigbang/`)
+- **ServiceMonitor**: Prometheus metrics collection configuration
+- **Realm**: Custom authentication realm setup
+
+#### Network Security (`templates/bigbang/networkpolicies/`)
+- Pod-to-pod communication controls
+- Ingress/egress traffic restrictions
+- Monitoring and database access policies
+
+#### Configuration as Code Jobs (`templates/bigbang/`)
+- **SAML SSO** (`saml.yaml`): Identity provider integration
+- **Repository Creation** (`repository.yaml`): Automated repository setup
+- **EULA Acceptance** (`accept-eula.yaml`): License agreement automation  
+- **Metrics User** (`create-metrics-user.yaml`): Dedicated monitoring user
+- **Proxy Configuration** (`proxy.yaml`): Corporate proxy settings
+
+### PostgreSQL Templates (`templates/postgresql/`)
+- High Availability database deployment
+- Service, ConfigMap, StatefulSet, and Secret resources
+- Optimized for Nexus HA requirements
+
+### Testing Framework (`templates/tests/`)
+- **Cypress UI Tests**: End-to-end user interface testing
+- **Script Tests**: API and functionality validation
+- **RBAC Templates**: Test service accounts and permissions
+- Uses gluon 0.9.2+ `.base` template functions for compatibility
+
+### Helper Templates (`templates/_helpers.tpl`)
+- License key management functions
+- Admin password generation utilities  
+- Naming and labeling conventions
+
+## Values Configuration (`values.yaml`)
+
+### BigBang Extensions (Top Section)
+- **Istio Integration**: Service mesh settings, hardening, monitoring
+- **Network Policies**: Ingress/egress controls, exceptions
+- **Monitoring**: ServiceMonitor configuration, metrics user creation
+- **SSO Configuration**: SAML identity provider settings
+- **Proxy Settings**: HTTP/HTTPS proxy for outbound traffic
+
+### Upstream Values (`upstream:` key)
+All upstream chart values are nested under the `upstream:` key to maintain clean separation and avoid conflicts during upgrades.
+
+### PostgreSQL Configuration (`postgresql:` key) 
+Dedicated configuration for the embedded PostgreSQL chart when HA mode is enabled.
+
+## Key Advantages of This Pattern
+
+1. **Upstream Compatibility**: No direct modifications to upstream templates
+2. **Clean Upgrades**: Upstream chart can be updated without merge conflicts
+3. **Separation of Concerns**: BigBang features isolated from core functionality  
+4. **Maintainability**: Clear distinction between upstream and custom functionality
+5. **Flexibility**: Can easily add/remove BigBang integrations without affecting core chart
+
+### automountServiceAccountToken
+
+The mutating Kyverno policy named `update-automountserviceaccounttokens` is leveraged to harden all ServiceAccounts in this package with `automountServiceAccountToken: false`. This policy is configured by namespace in the Big Bang umbrella chart repository at [chart/templates/kyverno-policies/values.yaml](https://repo1.dso.mil/big-bang/bigbang/-/blob/master/chart/templates/kyverno-policies/values.yaml?ref_type=heads).
+
+This policy revokes access to the K8s API for Pods utilizing said ServiceAccounts. If a Pod truly requires access to the K8s API (for app functionality), the Pod is added to the `pods:` array of the same mutating policy. This grants the Pod access to the API, and creates a Kyverno PolicyException to prevent an alert.

@@ -1,0 +1,82 @@
+{{- if .Values.proxy.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nexus.fullname" . }}-proxy-script
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+data:
+  configure-proxy.sh: |
+    #!/bin/bash
+    set -e
+    
+    echo "Waiting for Nexus to be ready..."
+    until curl -f http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/status; do
+      echo "Nexus not ready yet..."
+      sleep 10
+    done
+    
+    echo "Configuring proxy settings..."
+    
+    curl -X POST -u admin:${NEXUS_ADMIN_PASSWORD} \
+      -H "Content-Type: application/json" \
+      -d '{{ .Values.proxy.request | toJson }}' \
+      http://{{ include "nexus.serviceName" . }}:8081/service/extdirect
+    
+    echo "Proxy settings configured successfully"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "nexus.fullname" . }}-configure-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "20"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.selectorLabels" . | nindent 8 }}
+        job: configure-proxy
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ include "nexus.serviceAccountName" . }}
+      containers:
+      - name: configure-proxy
+        image: {{ .Values.job_image.repository }}:{{ .Values.job_image.tag }}
+        imagePullPolicy: {{ .Values.job_image.pullPolicy }}
+        command: ["/bin/bash", "/scripts/configure-proxy.sh"]
+        env:
+        - name: NEXUS_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "nexus.adminSecretName" . }}
+              key: nexus-admin-password
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          capabilities:
+            drop:
+              - ALL
+      volumes:
+      - name: scripts
+        configMap:
+          name: {{ include "nexus.fullname" . }}-proxy-script
+          defaultMode: 0755
+{{- end }}

@@ -1,0 +1,166 @@
+{{- if and .Values.monitoring.enabled .Values.monitoring.serviceMonitor.createMetricsUser }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nexus.fullname" . }}-metrics-script
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+data:
+  create-metrics-user.sh: |
+    #!/bin/bash
+    set -e
+    
+    echo "Waiting for Nexus to be ready..."
+    until curl -f http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/status; do
+      echo "Nexus not ready yet..."
+      sleep 10
+    done
+    
+    echo "Nexus is ready. Creating metrics role and user..."
+    
+    # Get admin password
+    ADMIN_PASSWORD="${NEXUS_ADMIN_PASSWORD}"
+    
+    # Check if role exists
+    ROLE_STATUS=$(curl -s -o /dev/null -w '%{http_code}' \
+      -u admin:${ADMIN_PASSWORD} \
+      -H "Content-Type: application/json" \
+      http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/security/roles/nx-metrics)
+    
+    if [ $ROLE_STATUS -eq 200 ]; then
+      echo "Role nx-metrics already exists, updating..."
+      curl -X PUT -u admin:${ADMIN_PASSWORD} \
+        -H "Content-Type: application/json" \
+        -d '{
+          "id": "nx-metrics",
+          "name": "metrics-role",
+          "description": "role required for prometheus service monitor",
+          "privileges": ["nx-metrics-all"]
+        }' \
+        http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/security/roles/nx-metrics
+    else
+      echo "Creating nx-metrics role..."
+      curl -X POST -u admin:${ADMIN_PASSWORD} \
+        -H "Content-Type: application/json" \
+        -d '{
+          "id": "nx-metrics",
+          "name": "metrics-role",
+          "description": "role required for prometheus service monitor",
+          "privileges": ["nx-metrics-all"]
+        }' \
+        http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/security/roles
+    fi
+    
+    echo "Role created/updated. Now creating metrics user..."
+    
+    # Check if user exists and update/create accordingly
+    USER_STATUS=$(curl -s -o /dev/null -w '%{http_code}' \
+      -u admin:${ADMIN_PASSWORD} \
+      http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/security/users/metrics)
+    
+    if [ $USER_STATUS -eq 200 ]; then
+      echo "User metrics already exists, updating..."
+      curl -X PUT -u admin:${ADMIN_PASSWORD} \
+        -H "Content-Type: application/json" \
+        -d '{
+          "userId": "metrics",
+          "firstName": "Metrics",
+          "lastName": "User",
+          "emailAddress": "metrics@example.com",
+          "password": "'${METRICS_PASSWORD}'",
+          "status": "active",
+          "roles": ["nx-metrics"]
+        }' \
+        http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/security/users/metrics
+    else
+      echo "Creating metrics user..."
+      curl -X POST -u admin:${ADMIN_PASSWORD} \
+        -H "Content-Type: application/json" \
+        -d '{
+          "userId": "metrics",
+          "firstName": "Metrics",
+          "lastName": "User",
+          "emailAddress": "metrics@example.com",
+          "password": "'${METRICS_PASSWORD}'",
+          "status": "active",
+          "roles": ["nx-metrics"]
+        }' \
+        http://{{ include "nexus.serviceName" . }}:8081/service/rest/v1/security/users
+    fi
+    
+    echo "Metrics user created/updated successfully"
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "nexus.fullname" . }}-create-metrics-user
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.selectorLabels" . | nindent 8 }}
+        job: create-metrics-user
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ include "nexus.serviceAccountName" . }}
+      containers:
+      - name: create-metrics-user
+        image: {{ .Values.job_image.repository }}:{{ .Values.job_image.tag }}
+        imagePullPolicy: {{ .Values.job_image.pullPolicy }}
+        command: ["/bin/bash", "/scripts/create-metrics-user.sh"]
+        env:
+        - name: NEXUS_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "nexus.adminSecretName" . }}
+              key: nexus-admin-password
+        - name: METRICS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "nexus.fullname" . }}-metrics
+              key: password
+        volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          capabilities:
+            drop:
+              - ALL
+      volumes:
+      - name: scripts
+        configMap:
+          name: {{ include "nexus.fullname" . }}-metrics-script
+          defaultMode: 0755
+---
+{{- if .Values.monitoring.serviceMonitor.createMetricsUser }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "nexus.fullname" . }}-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+type: Opaque
+data:
+  username: {{ "metrics" | b64enc | quote }}
+  password: {{ .Values.custom_metrics_password | default (randAlphaNum 16) | b64enc | quote }}
+{{- end }}
+{{- end }}

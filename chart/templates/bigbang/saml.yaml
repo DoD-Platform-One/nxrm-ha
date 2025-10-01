@@ -1,0 +1,93 @@
+{{- if .Values.sso.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+  creationTimestamp: null
+  name: {{ include "nexus.fullname" . }}-saml
+spec:
+  template:
+    metadata:
+      creationTimestamp: null
+    spec:
+      activeDeadlineSeconds: 90
+      {{- $secret := .Values.upstream.statefulset.imagePullSecrets.secret }}
+      {{- $existingName := .Values.upstream.statefulset.imagePullSecrets.existingSecret.name }}
+      {{- if or $secret $existingName }}
+      imagePullSecrets:
+        {{- if $secret }}
+        - name: {{ include "nexus.fullname" . }}-imagepullsecret
+        {{- else if $existingName }}
+        - name: {{ $existingName }}
+        {{- end }}
+      {{- else if .Values.upstream.statefulset.imagePullSecrets.existingSecret.enabled }}
+      imagePullSecrets:
+        - name: private-registry
+      {{- end }}
+      {{- if .Values.upstream.statefulset.podSecurityContext }}
+      securityContext:
+        {{ toYaml .Values.upstream.statefulset.podSecurityContext | nindent 8 }}
+      {{- end }}
+      containers:
+      - image: "{{ .Values.job_image.repository }}:{{ .Values.job_image.tag }}"
+        imagePullPolicy: {{ .Values.job_image.pullPolicy }}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          capabilities:
+            drop:
+              - ALL
+        name: saml
+        command:
+          - sh
+        args:
+          - -c
+          - |
+            BASE_URL="http://{{ include "nexus.serviceName" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.upstream.service.nexus.port }}"
+            # If there is a license key
+            {{- if .Values.upstream.secret.license.licenseSecret.enabled }}
+            # saml metadata
+            curl --retry-delay 5 --retry-max-time 60 --retry 10 --retry-connrefused -X PUT \
+                 -u admin:"$API_CREDENTIALS" \
+                 "$BASE_URL/service/rest/v1/security/saml" \
+                 -H "accept: application/json" \
+                 -H "Content-Type: application/json" \
+                 -d "$IDP_DATA" &&
+            {{- end }}
+            # role creation
+            {{- range .Values.sso.role }}
+            curl --retry-delay 5 --retry-max-time 60 --retry 10 --retry-connrefused -X POST \
+                 -u admin:"$API_CREDENTIALS" \
+                 "$BASE_URL/service/rest/v1/security/roles" \
+                 -H "accept: application/json" \
+                 -H "Content-Type: application/json" \
+                 -d {{ . | toJson | quote }} &&
+            {{- end }} 
+
+            echo "Created roles"
+            exit
+        
+        env:
+        - name: API_CREDENTIALS
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "nexus.adminSecretName" . }}
+              key: nexus-admin-password
+        - name: IDP_DATA
+          valueFrom:
+            configMapKeyRef:
+              name: {{ include "nexus.fullname" . }}-sso
+              key: idp-metadata
+        - name: ROLE
+          valueFrom:
+            configMapKeyRef:
+              name: {{ include "nexus.fullname" . }}-sso
+              key: role
+        resources: {}
+      restartPolicy: Never
+status: {}
+{{- end }}
