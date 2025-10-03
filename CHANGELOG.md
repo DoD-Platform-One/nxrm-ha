@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [84.0.0-bb.1] - 2025-10-03
+
+### Added
+
+- Added test-values.yaml to enable nxrm-ha addon for testing
+
 ## [84.0.0-bb.0] - 2025-09-29
 
 ### Added
