@@ -554,13 +554,7 @@ upstream:
     properties:
       override: false
       data: null # specify a list of key and values to override default nexus.properties
-    # Common labels to satisfy Kyverno require-labels policy
-    extraLabels:
-      app.kubernetes.io/name: nexus-repository-manager
-      app.kubernetes.io/version: "3.84.0-03"
-      app.kubernetes.io/component: repository
-      app.kubernetes.io/part-of: nexus-repository-manager
-      app.kubernetes.io/managed-by: Helm
+    extraLabels: {}
     extraSelectorLabels: {}
 
 postgresql:
