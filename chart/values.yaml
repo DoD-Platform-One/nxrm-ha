@@ -1,5 +1,5 @@
 # -- Big Bang Additions
-hostname: nexus
+hostname: nxrm-ha
 domain: dev.bigbang.mil
 
 istio:
@@ -35,7 +35,8 @@ networkPolicies:
   # ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
   additionalPolicies: []
 
-# External database - See docs/general.md
+# Nexus admin UI password (optional - auto-generated if not provided)
+# Note: If you change admin password via UI, update this value to match
 custom_admin_password: ""
 custom_metrics_password: ""
 
@@ -111,6 +112,14 @@ job_image:
 
 # Configuration as Code (CaC) settings
 nexus:
+  # BB external database configuration (only used when postgresql.install: false)
+  # Provide host, user, password and chart will create "nexus-postgresql" secret automatically
+  # For non-default port (5432) or database name (nexus), set upstream.statefulset.container.env.nexusDBPort and nexusDBName
+  database:
+    host: ""  # e.g., "postgres.example.com" or "my-rds.us-east-1.amazonaws.com"
+    user: ""  # e.g., "nexus"
+    password: ""  # Database password
+
   # BB blobstore added
   blobstores:
     enabled: false
@@ -171,13 +180,13 @@ bbtests:
     enabled: true
     artifacts: true
     envs:
-      cypress_nexus_url: "http://nexus-repository-manager:8081"
+      cypress_nexus_url: "http://nxrm-ha:8081"
       cypress_nexus_user: "admin"
     secretEnvs:
       - name: cypress_nexus_pass
         valueFrom:
           secretKeyRef:
-            name: nexus-repository-manager-adminsecret
+            name: nxrm-ha-adminsecret
             key: nexus-admin-password
     resources:
       requests:
@@ -200,14 +209,14 @@ bbtests:
       - name: docker-config
         mountPath: /.docker/
     envs:
-      docker_host: "nexus-nexus-repository-manager-docker-5000:5000"
+      docker_host: "{{ include \"nexus.fullname\" . }}-docker-5000:5000"
       docker_user: "admin"
       docker_host_tls_enabled: "false"
     secretEnvs:
       - name: docker_password
         valueFrom:
           secretKeyRef:
-            name: nexus-repository-manager-adminsecret
+            name: "{{ include \"nexus.adminSecretName\" . }}"
             key: nexus-admin-password
 
 # -- End of BigBang Additions
@@ -217,8 +226,8 @@ bbtests:
 ## Beginning of Gitlab Upstream configuration for passthrough settings.
 # @default -- Upstream chart values
 upstream:
-  nameOverride: nexus-repository-manager
-  fullnameOverride: nexus-repository-manager
+  nameOverride: nxrm-ha
+  fullnameOverride: nxrm-ha
   namespaces:
     nexusNs:
       enabled: false
@@ -294,6 +303,10 @@ upstream:
           runAsUser: 200
           runAsGroup: 2000
           runAsNonRoot: true
+      # Wait for PostgreSQL to be ready before starting Nexus
+      # Database credentials loaded from "nexus-postgresql" secret
+      # - Internal PostgreSQL: auto-created with internal DB values
+      # - External PostgreSQL: auto-created from database.* values (or manually created)
       - name: wait-for-postgres
         image: registry1.dso.mil/ironbank/opensource/postgres/postgresql:16.9
         command: ["/bin/sh", "-c"]
@@ -305,11 +318,9 @@ upstream:
               sleep 2
             done
             echo "PostgreSQL is ready!"
-        env:
-          - name: DB_HOST
-            value: "nexus-postgresql"
-          - name: DB_USER
-            value: "postgres"
+        envFrom:
+          - secretRef:
+              name: nexus-postgresql  # No change needed for external PostgreSQL
         securityContext:
           runAsUser: 200
           runAsGroup: 2000
@@ -335,9 +346,8 @@ upstream:
       pullPolicy: IfNotPresent
       terminationGracePeriod: 120
       env:
-        nexusDBName: nexus
-        nexusDBPort: 5432
         # Default: OSS mode (no license required)
+        # For custom database port/name, override nexusDBPort (default: 5432) and nexusDBName (default: nexus)
         install4jAddVmParams: "-Xms2048m -Xmx2048m -Dnexus.loadAsOSS=true -Dnexus.license.autoInstall=false"
         # Pro License HA Configuration (uncomment for Pro license with HA):
         # - Set connection pool limit per instance: maximumPoolSize = (PostgreSQL max_connections - 30) / replicaCount
@@ -359,17 +369,27 @@ upstream:
         #         enabled: true
         #         fileContentsBase64: <your-license-base64>
         # And remove the LICENSE_FILE override above
+        # Database connection settings - references "nexus-postgresql" secret
+        # - Internal PostgreSQL: auto-created with internal DB values
+        # - External PostgreSQL: auto-created from nexus.database.* values (or manually created)
+        # These vars are used by upstream chart to construct JVM database connection args
         - name: DB_NAME
           value: "nexus"
         - name: DB_HOST
-          value: "nexus-postgresql"
+          valueFrom:
+            secretKeyRef:
+              name: nexus-postgresql
+              key: DB_HOST
         - name: DB_USER
-          value: "postgres"
+          valueFrom:
+            secretKeyRef:
+              name: nexus-postgresql
+              key: DB_USER
         - name: DB_PASSWORD
           valueFrom:
             secretKeyRef:
               name: nexus-postgresql
-              key: postgres-password
+              key: DB_PASSWORD
     requestLogContainer:
       image:
         repository: registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal
@@ -557,8 +577,11 @@ upstream:
     extraLabels: {}
     extraSelectorLabels: {}
 
+# PostgreSQL subchart configuration
+# Set install: false for external PostgreSQL
+# Set install: true to deploy PostgreSQL in-cluster (default)
 postgresql:
-  install: true
+  install: true  # Set to false for external PostgreSQL
   fullnameOverride: nexus-postgresql
   auth:
     database: nexus

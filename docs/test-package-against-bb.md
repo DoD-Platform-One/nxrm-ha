@@ -10,7 +10,7 @@ As part of your MR that modifies istio you will need to run bigbang tests agains
 1. Modify the [test values](https://repo1.dso.mil/big-bang/bigbang/-/blob/master/tests/test-values.yaml?ref_type=heads). Yours will be different for your package, you may need more than this.
 
     ```yaml
-    nexusRepositoryManager:
+    nxrm-ha:
       git:
         tag: null
         branch: my-package-branch-that-needs-testing

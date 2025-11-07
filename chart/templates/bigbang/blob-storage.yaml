@@ -44,7 +44,7 @@ spec:
         securityContext:
           {{- toYaml .Values.upstream.statefulset.containerSecurityContext | nindent 10 }}
         command:
-          - sh
+          - /bin/bash
         args:
           - -c
           - |
@@ -77,15 +77,10 @@ spec:
               -H "accept: application/json" \
               -H "Content-Type: application/json" \
             )
-            if [ $STATUS -eq 200 ]
+            echo "STATUS: $STATUS"
+            if [ "${STATUS:-0}" -eq 200 ]
             then
-              curl -s --retry-delay 5 --retry-max-time 60 --retry 10 --retry-connrefused -X PUT --fail \
-                -u admin:"$API_CREDENTIALS" \
-                "$BASE_URL/service/rest/v1/blobstores/{{ .type }}/{{ .name }}" \
-                -H "accept: application/json" \
-                -H "Content-Type: application/json" \
-                -d @<(echo "${BLOBSTORE_DATA_SECRET_{{ $n }}}")
-              echo "Update successful for {{ .name }}."
+              echo "Blobstore {{ .name }} already exists - skipping (idempotent)."
             else
               echo "Attempting to create new {{ .type }} blobstore {{ .name }}..."
               echo "${BLOBSTORE_DATA_SECRET_{{ $n }}}"

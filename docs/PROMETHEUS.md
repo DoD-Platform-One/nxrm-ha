@@ -14,7 +14,7 @@ Updating values in Big Bang after installation would look like:
 
 ```
 addons:
-  nexus:
+  nxrm-ha:
     enabled: true
     values:
       secret:

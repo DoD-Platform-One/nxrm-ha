@@ -1,7 +1,7 @@
 <!-- Warning: Do not manually edit this file. See notes on gluon + helm-docs at the end of this file for more information. -->
 # nxrm-ha
 
-![Version: 84.0.0-bb.2](https://img.shields.io/badge/Version-84.0.0--bb.2-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 3.84.0](https://img.shields.io/badge/AppVersion-3.84.0-informational?style=flat-square) ![Maintenance Track: bb_integrated](https://img.shields.io/badge/Maintenance_Track-bb_integrated-green?style=flat-square)
+![Version: 84.0.0-bb.3](https://img.shields.io/badge/Version-84.0.0--bb.3-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 3.84.0](https://img.shields.io/badge/AppVersion-3.84.0-informational?style=flat-square) ![Maintenance Track: bb_integrated](https://img.shields.io/badge/Maintenance_Track-bb_integrated-green?style=flat-square)
 
 Resilient Deployment of Sonatype Nexus Repository - Universal Binary repository
 
@@ -41,7 +41,7 @@ helm install nxrm-ha chart/
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| hostname | string | `"nexus"` | Big Bang Additions |
+| hostname | string | `"nxrm-ha"` | Big Bang Additions |
 | domain | string | `"dev.bigbang.mil"` |  |
 | istio.enabled | bool | `false` |  |
 | istio.hardened.enabled | bool | `false` |  |
@@ -109,6 +109,9 @@ helm install nxrm-ha chart/
 | job_image.repository | string | `"registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal"` |  |
 | job_image.tag | float | `9.5` |  |
 | job_image.pullPolicy | string | `"IfNotPresent"` |  |
+| nexus.database.host | string | `""` |  |
+| nexus.database.user | string | `""` |  |
+| nexus.database.password | string | `""` |  |
 | nexus.blobstores.enabled | bool | `false` |  |
 | nexus.blobstores.blobstore | list | `[]` | `.type` must be one of `s3`, `azure`, or `file`. `.blobstore_data` must match the schema described in the [Nexus blobstore API docs](https://help.sonatype.com/en/blob-store-api.html) for more details. |
 | nexus.repository.enabled | bool | `false` |  |
@@ -118,10 +121,10 @@ helm install nxrm-ha chart/
 | bbtests.enabled | bool | `false` |  |
 | bbtests.cypress.enabled | bool | `true` |  |
 | bbtests.cypress.artifacts | bool | `true` |  |
-| bbtests.cypress.envs.cypress_nexus_url | string | `"http://nexus-repository-manager:8081"` |  |
+| bbtests.cypress.envs.cypress_nexus_url | string | `"http://nxrm-ha:8081"` |  |
 | bbtests.cypress.envs.cypress_nexus_user | string | `"admin"` |  |
 | bbtests.cypress.secretEnvs[0].name | string | `"cypress_nexus_pass"` |  |
-| bbtests.cypress.secretEnvs[0].valueFrom.secretKeyRef.name | string | `"nexus-repository-manager-adminsecret"` |  |
+| bbtests.cypress.secretEnvs[0].valueFrom.secretKeyRef.name | string | `"nxrm-ha-adminsecret"` |  |
 | bbtests.cypress.secretEnvs[0].valueFrom.secretKeyRef.key | string | `"nexus-admin-password"` |  |
 | bbtests.cypress.resources.requests.cpu | int | `2` |  |
 | bbtests.cypress.resources.requests.memory | string | `"4Gi"` |  |
@@ -135,11 +138,11 @@ helm install nxrm-ha chart/
 | bbtests.scripts.additionalVolumes[0].secret.items[0].path | string | `"auth.json"` |  |
 | bbtests.scripts.additionalVolumeMounts[0].name | string | `"docker-config"` |  |
 | bbtests.scripts.additionalVolumeMounts[0].mountPath | string | `"/.docker/"` |  |
-| bbtests.scripts.envs.docker_host | string | `"nexus-nexus-repository-manager-docker-5000:5000"` |  |
+| bbtests.scripts.envs.docker_host | string | `"{{ include \"nexus.fullname\" . }}-docker-5000:5000"` |  |
 | bbtests.scripts.envs.docker_user | string | `"admin"` |  |
 | bbtests.scripts.envs.docker_host_tls_enabled | string | `"false"` |  |
 | bbtests.scripts.secretEnvs[0].name | string | `"docker_password"` |  |
-| bbtests.scripts.secretEnvs[0].valueFrom.secretKeyRef.name | string | `"nexus-repository-manager-adminsecret"` |  |
+| bbtests.scripts.secretEnvs[0].valueFrom.secretKeyRef.name | string | `"{{ include \"nexus.adminSecretName\" . }}"` |  |
 | bbtests.scripts.secretEnvs[0].valueFrom.secretKeyRef.key | string | `"nexus-admin-password"` |  |
 | upstream | object | Upstream chart values | We are exposing only the keys that BigBang overrides from the upstream chart.  Please refer to the upstream chart via "helm show values ./chart/charts/<upstream-package.tar.gz>" for other value configs. # Beginning of Gitlab Upstream configuration for passthrough settings. |
 | upstream.statefulset.imagePullSecrets.secret | string | `""` | The base64 encoded dockerconfigjson |
