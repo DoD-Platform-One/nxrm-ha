@@ -1,68 +1,133 @@
-# Sonatype Nexus Repository Manager (NXRM) Documentation
+# Sonatype Nexus Repository Manager (NXRM-HA) Documentation
 
 ## Table of Contents
 
-- [NXRM SSO Integration](docs/keycloak.md)
-- [NXRM High Availability](docs/general.md#high-availability)
-- [NXRM Storage](docs/general.md#storage)
-- [NXRM Database](docs/general.md#database)
-- [NXRM Dependent Packages](#nxrm-dependent-packages)
-- [NXRM BigBang Caveats, Notes, etc.](#bigbang-additions-comments-and-important-information)
+- [Migration Guide](migration.md) - Migrate from legacy nexus chart to nxrm-ha chart
+- [General Configuration](general.md) - Storage, Database, and High Availability
+- [SSO Integration](keycloak.md) - SAML/Keycloak configuration
+- [Prometheus Integration](PROMETHEUS.md) - Monitoring setup
+- [Network Policies](networkPolicies.md) - Network security configuration
+- [Istio Hardened](IstioHardened.md) - Istio hardening guide
+- [Affinity Configuration](affinity.md) - Node affinity and anti-affinity
 
-## Iron Bank
+## Quick Start
 
-You can `pull` the Iron Bank image [here](https://registry1.dso.mil/harbor/projects/3/repositories/sonatype%2Fnexus%2Fnexus) and view the container approval [here](https://ironbank.dso.mil/repomap/sonatype/nexus).
+### Iron Bank Images
 
-## Helm
+Pull the Iron Bank image from [Registry1](https://registry1.dso.mil/harbor/projects/3/repositories/sonatype%2Fnexus%2Fnexus) or view the [container approval](https://ironbank.dso.mil/repomap/sonatype/nexus).
 
-Please reference complete list of providable variables [here](https://github.com/sonatype/helm3-charts/tree/master/charts/nexus-repository-manager#configuration)
+### Installation
 
 ```bash
-git clone https://repo1.dso.mil/platform-one/big-bang/apps/developer-tools/nexus-repository-manager.git
-helm install nexus-repository-manager chart
+git clone https://repo1.dso.mil/big-bang/product/packages/nxrm-ha.git
+cd nxrm-ha
+helm install nexus-repository-manager ./chart -n nexus-repository-manager --create-namespace
 ```
 
-## BigBang Additions, Comments, and Important Information
+### Upstream Chart Documentation
 
-### Random Admin Password
+This chart uses Sonatype's [nxrm-ha upstream chart](https://github.com/sonatype/helm3-charts/tree/master/charts/nexus-repository-manager) as a subchart dependency. Upstream chart values are nested under the `upstream:` key.
 
-NXRM's upstream chart ships with a standardized password and an optional values parameter to randomize a password. The
-problem with this approach it the user would be required to `exec` into the pod to retrieve the password. We are
-leveraging the existing `nexus.env['NEXUS_SECURITY_RANDOMPASSWORD']` item to force the creation of the random password
-on the pod. However, we are generating a random password via `randAlphaNum` and creating a Kubernetes secret. This
-method allows us to overwrite the generated file containing the Nexus generated random password with a Kubernetes
-secret to enable programmatic ingestion.
+For complete upstream configuration options, see the [upstream chart documentation](https://github.com/sonatype/helm3-charts/tree/master/charts/nexus-repository-manager#configuration).
 
-If you change the admin user's password via the UI you also must update the secret. Failure to do so will result
-in proxy/saml job failures on subsequent upgrades.
+## Big Bang Additions
 
-Ensure the following is present to enable the randomized Kubernetes password:
+### Admin Password Management
+
+The chart automatically generates a random admin password and stores it in a Kubernetes secret for programmatic access.
+
+**Retrieve the auto-generated admin password:**
 
 ```bash
+kubectl get secret nxrm-ha-adminsecret \
+  -n nexus-repository-manager \
+  -o jsonpath='{.data.nexus-admin-password}' | base64 -d
+```
+
+**Set a custom admin password:**
+
+```yaml
 # values.yaml
-nexus:
-  env:
-    - name: NEXUS_SECURITY_RANDOMPASSWORD
-      key: "true"
-...
-secret:
-  enabled: true
-  mountPath: /nexus-data/admin.password
-  subPath: admin.password
-  readOnly: true
+custom_admin_password: "your-secure-password"
 ```
 
-## Prometheus
+**Important:** If you change the admin password through the Nexus UI, update `custom_admin_password` to match. This prevents SAML/proxy job failures on upgrades.
 
-See [PROMETHEUS.MD](./PROMETHEUS.md) for information about integration with Prometheus.
+### External PostgreSQL Configuration
 
-### License
+For production deployments, use an external PostgreSQL database:
 
-We expect you to secure your license; the license will be provided as a binary. Encode the binary file as a base64
-encoded string, secure with sops, and place in `.Values.addons.nexusRepositoryManager.license_key`. The `_helpers.tpl`
-will create a named template and generate the appropriate secret within the namespace. The chart will reference the
-license via a secret volumeMount to ensure the application starts licensed.
+```yaml
+# Disable internal PostgreSQL
+postgresql:
+  install: false
 
-### NXRM Dependent Packages
+# Provide external database credentials
+nexus:
+  database:
+    host: "your-db-host.rds.amazonaws.com"
+    user: "nexus"
+    password: "your-password"
+
+# Optional: For non-default port or database name
+# upstream:
+#   statefulset:
+#     container:
+#       env:
+#         nexusDBPort: 5432  # Default: 5432
+#         nexusDBName: nexus  # Default: nexus
+```
+
+The chart automatically creates a secret and configures database connections. See [general.md](general.md#database) for details.
+
+### License Configuration (Pro)
+
+For Nexus Repository Pro with license:
+
+```yaml
+upstream:
+  secret:
+    license:
+      licenseSecret:
+        enabled: true
+        fileContentsBase64: "<your-base64-encoded-license>"
+```
+
+Encode your license file:
+```bash
+base64 -w 0 nexus-repo-license.lic
+```
+
+### Monitoring
+
+See [PROMETHEUS.md](PROMETHEUS.md) for Prometheus integration details.
+
+### Dependent Packages
 
 Nexus IQ Server requires Nexus Repository Manager.
+
+## Values Structure
+
+The nxrm-ha chart uses a **passthrough pattern**:
+
+- **Big Bang additions** (hostname, domain, istio, monitoring, sso, etc.) → Root level
+- **Upstream chart values** → Nested under `upstream:` key
+
+**Example:**
+
+```yaml
+# Big Bang additions (root level)
+hostname: nexus
+domain: bigbang.dev
+istio:
+  enabled: true
+
+# Upstream chart values (nested)
+upstream:
+  statefulset:
+    replicaCount: 1
+    container:
+      image:
+        repository: registry1.dso.mil/ironbank/sonatype/nexus/nexus
+        nexusTag: 3.84.0-03
+```
