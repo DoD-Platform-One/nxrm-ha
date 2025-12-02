@@ -23,6 +23,12 @@ spec:
     ports:
     - protocol: TCP
       port: 8081
+    {{- if .Values.nexus.docker.enabled }}
+    {{- range $registry := .Values.nexus.docker.registries }}
+    - protocol: TCP
+      port: {{ $registry.port }}
+    {{- end }}
+    {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -1,8 +1,10 @@
-# Migration Guide: Nexus to NXRM-HA Chart
+# Migration Guide: Production/Pro (External PostgreSQL)
+
+This guide covers migrating from the legacy Big Bang `nexus-repository-manager` chart to the new `nxrm-ha` chart in **production environments** with external PostgreSQL. This is primarily a **Helm chart architecture change** - your data stays the same.
+
+> **ℹ️ NOTE**: This guide assumes you already have an external PostgreSQL database. If you're migrating from H2 (embedded database), see the [OSS/Development Migration Guide](https://repo1.dso.mil/big-bang/product/packages/nxrm-ha/-/blob/main/docs/migration-oss.md) instead.
 
 ## Overview
-
-This guide covers migrating from the legacy Big Bang `nexus` chart to the new `nxrm-ha` chart. This is primarily a **Helm chart architecture change** - your data stays the same.
 
 **What's Changing:**
 - Deployment → StatefulSet
@@ -14,13 +16,18 @@ This guide covers migrating from the legacy Big Bang `nexus` chart to the new `n
 - External blob storage (S3/Azure/NFS - same buckets/containers)
 - All repositories, artifacts, users, and configurations
 
-**Prerequisites:**
-- ✅ External PostgreSQL database already configured
-- ✅ External blob storage (S3/Azure/NFS) already configured
-- ✅ Backups of database and blob storage
-- ✅ Helm 3.x and kubectl access
+## Prerequisites
 
-**Estimated Downtime:** 5-15 minutes
+- Access to the Kubernetes cluster
+- `kubectl` CLI tool installed
+- `helm` CLI tool installed
+- `flux` CLI tool installed (if using GitOps)
+- Admin access to the existing Nexus instance
+- **External PostgreSQL database** already configured
+- **External blob storage** (S3/Azure/NFS) already configured
+- Backups of database and blob storage
+
+**Estimated Downtime:** 30 - 45 minutes
 
 ---
 
@@ -201,9 +208,17 @@ addons:
 
 ---
 
-## Migration Steps
+## Step-by-Step Migration Process
 
-### Step 1: Prepare
+This process has been tested and successfully preserves:
+- Repository configurations
+- Component data and artifacts metadata
+- User accounts and passwords
+- System settings
+
+### Step 1: Prepare for Migration
+
+Backup your current configuration and prepare the environment:
 
 ```bash
 export NEXUS_NAMESPACE="nexus-repository-manager"
@@ -225,6 +240,7 @@ flux suspend hr nexus-repository-manager -n bigbang
 
 # Verify suspension
 flux get hr nexus-repository-manager -n bigbang
+# Expected: SUSPENDED should be True
 ```
 
 **Note:**
@@ -232,7 +248,7 @@ flux get hr nexus-repository-manager -n bigbang
 - The old HelmRelease will remain suspended - the new `nxrm-ha` HelmRelease manages the new deployment
 - You can delete the old HelmRelease after successful migration
 
-### Step 3: Scale Down Old Deployment and Clean Up Resources
+### Step 3: Scale Down Old Nexus Deployment and Clean Up Resources
 
 **Important:** Scale down the old deployment BEFORE deploying the new chart to prevent both from accessing the same PostgreSQL database simultaneously.
 
@@ -253,7 +269,10 @@ kubectl delete virtualservice -n $NEXUS_NAMESPACE --all
 Configure the `nxrm-ha` addon in your Big Bang values. **Important:** Ensure database credentials, custom admin password, and blobstore settings match your existing `nexusRepositoryManager` deployment.
 
 ```yaml
+# nxrm-ha-migration.yaml
 addons:
+  nexusRepositoryManager:
+    enabled: true  # Keep old one running during migration
   nxrm-ha:
     enabled: true
     values:
@@ -380,7 +399,7 @@ addons:
    ```bash
    # Get existing admin password from old secret
    kubectl get secret nexus-repository-manager-secret -n nexus-repository-manager \
-     -o jsonpath='{.data.admin-password}' | base64 -d
+     -o jsonpath='{.data.admin-password}' | base64 -d; echo
    ```
 
    Then set it in your nxrm-ha values at the **root level**:
@@ -406,41 +425,92 @@ After configuring, deploy via GitOps or Helm:
 ```bash
 # If using GitOps: commit the configuration and let Flux deploy
 # OR manually with Helm:
-helm upgrade -i bigbang chart/ -n bigbang --create-namespace \
--f nexus.yaml \
--f nxrm-ha.yaml
+helm upgrade -i bigbang chart/ -n bigbang --create-namespace -f nxrm-ha-migration.yaml
+
+# Wait for HelmRelease to be ready
+kubectl wait helmrelease/nxrm-ha -n bigbang --for=condition=Ready --timeout=300s
 ```
 
-### Step 5: Validate Deployment
+### Step 5: Verify Deployment
+
+After deployment, verify these critical checks:
 
 ```bash
-# Check HelmRelease status
+# 1. Verify HelmRelease was successful
 flux get hr nxrm-ha -n bigbang
-# Expected output:
+# Expected: READY should be True, MESSAGE should show "Helm install succeeded" or "Helm upgrade succeeded"
+# Example output:
 # NAME    REVISION        SUSPENDED       READY   MESSAGE
 # nxrm-ha 84.0.0-bb.3     False           True    Helm install succeeded for release nxrm-ha/nxrm-ha.v1 with chart nxrm-ha@84.0.0-bb.3
 
-# Check pod status
-kubectl get pods -n nxrm-ha
-# Expected: nxrm-ha-0   5/5 Running
+# 2. Verify NXRM-HA pod is running
+kubectl get pods -n nxrm-ha -l app.kubernetes.io/name=nxrm-ha
+# Expected: 5/5 Running (main app + sidecars)
+# Example output:
+# NAME        READY   STATUS    RESTARTS   AGE
+# nxrm-ha-0   5/5     Running   0          2m
 
-# Get admin password
+# 3. Get admin password
 kubectl get secret nxrm-ha-adminsecret \
-  -n nxrm-ha -o jsonpath='{.data.nexus-admin-password}' | base64 -d
+  -n nxrm-ha -o jsonpath='{.data.nexus-admin-password}' | base64 -d; echo
 
-# Login to Nexus UI
-# 1. Navigate to https://nexus.example.com
-# 2. Login with admin and the password from above
-# 3. Verify repositories and blob stores are accessible
-# 4. Check that existing artifacts are available
+# 4. Verify Nexus UI access
+# Navigate to https://nexus.example.com (URL remains unchanged)
+# Login with admin and the password from above
+# Verify repositories and blob stores are accessible
+# Check that existing artifacts are available
 ```
+
+**Important:** Do not proceed to the next step until:
+- HelmRelease shows READY=True
+- NXRM-HA pod shows 5/5 Running
 
 ### Step 6: Post-Migration Tasks
 
-Login to Nexus UI and run these tasks:
-1. Administration → System → Tasks
-2. Create and run: **Repair - Rebuild repository browse**
-3. Create and run: **Repair - Rebuild repository search**
+These tasks are **critical** to the proper functioning of the repository after the migration process. Some tasks may take a notable amount of time to complete.
+
+> **⚠️ WARNING:** Do not restart your instance while the post-migration tasks are running to avoid damaging your browse and search index.
+
+Run these repair tasks manually via the Nexus UI:
+
+1. Navigate to **Administration** → **System** → **Tasks**
+
+2. **First:** Create and run **Repair - Rebuild repository browse**
+   - Task name: `Rebuild repository browse`
+   - Repository: `(All Repositories)`
+   - Task frequency: `Manual`
+   - Click **Create task**, then click **Run**
+
+3. **Second:** Create and run **Repair - Rebuild repository search**
+   - Task name: `Rebuild repository search`
+   - Repository: `(All Repositories)`
+   - Task frequency: `Manual`
+   - Click **Create task**, then click **Run**
+
+4. **Third:** Create and run **Repair - Reconcile component database from blob store**
+   - Task name: `Reconcile blob store`
+   - Blob store: `default` (or your blob store name)
+   - Task frequency: `Manual`
+   - Click **Create task**, then click **Run**
+   - **Wait for this task to complete before proceeding** (check task status)
+   - This scans the blob store directory and updates the database with blob metadata
+
+5. **Fourth:** Create and run **Repair - Recalculate blob store storage**
+   - Task name: `Recalculate blob store metrics`
+   - Blob store: `default` (or your blob store name)
+   - Task frequency: `Manual`
+   - Click **Create task**, then click **Run**
+   - This updates the Blob Count and Total Size metrics displayed in the UI
+
+6. **(If using Helm repositories):** Create and run **Repair - Rebuild Helm metadata**
+
+7. **Verify Scheduled Tasks**: Navigate to **Administration** → **System** → **Tasks** and verify your previously configured scheduled tasks are present. Recreate any missing tasks (e.g., cleanup policies, repository health checks, compact blob store).
+
+**Important Notes:**
+- The **Reconcile** task is essential - it syncs the blob store files with the database
+- The **Recalculate** task updates UI metrics - without it, Blob Store page shows 0 blobs
+- All tasks must complete successfully before the migration is considered complete
+- Monitor task progress in the Tasks UI before proceeding
 
 ### Step 7: Disable Old Addon (GitOps)
 
@@ -456,9 +526,11 @@ addons:
 
 ---
 
-## Rollback
+## Rollback Procedure
 
-If issues occur, rollback to the old deployment:
+If issues occur during or after migration, you can rollback to the old deployment:
+
+### Option 1: Using GitOps/Flux
 
 ```yaml
 # 1. Disable nxrm-ha addon in Big Bang values
@@ -473,7 +545,9 @@ addons:
     # ... your previous values
 ```
 
-Then commit and let Flux reconcile, or manually:
+Commit and let Flux reconcile.
+
+### Option 2: Manual Rollback
 
 ```bash
 # Scale down nxrm-ha StatefulSet
@@ -482,31 +556,57 @@ kubectl scale statefulset nxrm-ha -n nxrm-ha --replicas=0
 # Wait for pods to terminate
 kubectl wait --for=delete pod -l app.kubernetes.io/name=nxrm-ha -n nxrm-ha --timeout=300s
 
-# Resume old Flux HelmRelease (if suspended in Step 2)
-flux resume hr nexus-repository-manager -n bigbang
+# Resume old Flux HelmRelease (if it was suspended in Step 2)
+flux resume hr nexus-repository-manager -n bigbang 2>/dev/null || echo "Not using Flux"
+
+# Scale up old deployment
+kubectl scale deployment nexus-repository-manager -n nexus-repository-manager --replicas=1
+
+# Verify old deployment is running
+kubectl get pods -n nexus-repository-manager
 ```
+
+**Important:**
+- Since both deployments use the same external PostgreSQL database, data changes made in NXRM-HA will persist after rollback
+- Ensure you have backups before attempting rollback
 
 ---
 
-## Key Differences Summary
+## What Gets Migrated
 
-| Item | Old Chart | New Chart |
-|------|-----------|-----------|
-| Pod Name | `nexus-repository-manager-xxxxx` | `nxrm-ha-0` |
-| Service Account | `nexus-repository-manager` | `nexus-repository-deployment-sa` |
-| Log Access | `kubectl logs deploy/nexus-repository-manager` | `kubectl logs statefulset/nxrm-ha -c nxrm-app` |
-| Values Structure | Direct | Nested under `upstream:` |
+The migration successfully preserves:
+- ✅ All repository configurations (Maven, Docker, NPM, PyPI, etc.)
+- ✅ Component data and artifacts metadata
+- ✅ User accounts and passwords
+- ✅ Roles and permissions
+- ✅ System configuration
+- ⚠️ Scheduled tasks (may need to be recreated - verify after migration)
+- ✅ Security settings
+- ✅ Blob store configurations
+
+---
+
+## Key Differences After Migration
+
+| Feature | Legacy Chart | NXRM-HA |
+|---------|-------------|---------|
+| **Database** | External PostgreSQL | External PostgreSQL (unchanged) |
+| **Namespace** | nexus-repository-manager | nxrm-ha |
+| **Pod Name** | nexus-repository-manager-* | nxrm-ha-* |
+| **Admin Secret** | nexus-repository-manager-secret | nxrm-ha-adminsecret |
+| **Service Name** | nexus-repository-manager | nxrm-ha |
+| **Service Account** | nexus-repository-manager | nexus-repository-deployment-sa |
+| **Log Access** | `kubectl logs deploy/nexus-repository-manager` | `kubectl logs statefulset/nxrm-ha -c nxrm-app` |
+| **Values Structure** | Direct | Nested under `upstream:` |
+| **High Availability** | Not supported | Supported (Pro only) |
 
 ---
 
 ## References
 
+- [NXRM-HA General Documentation](https://repo1.dso.mil/big-bang/product/packages/nxrm-ha/-/blob/main/docs/general.md)
+- [OSS/Development Migration Guide](https://repo1.dso.mil/big-bang/product/packages/nxrm-ha/-/blob/main/docs/migration-oss.md)
 - [Big Bang NXRM-HA Chart Repository](https://repo1.dso.mil/big-bang/product/packages/nxrm-ha)
 - [Big Bang Nexus Repository Manager Chart Repository](https://repo1.dso.mil/big-bang/product/packages/nexus)
-- [Sonatype Helm Charts](https://sonatype.github.io/helm3-charts/)
-- [PostgreSQL Configuration](https://help.sonatype.com/en/install-nexus-repository-with-postgresql.html)
-- [Sonatype Support](https://support.sonatype.com/)
-
----
-
-**Migration Complete!** Monitor for 24-48 hours before decommissioning the old environment.
+- [Sonatype Nexus Repository Documentation](https://help.sonatype.com/en/sonatype-nexus-repository.html)
+- [Sonatype Database Migration Guide](https://help.sonatype.com/en/migrating-to-a-new-database.html)
