@@ -4,6 +4,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [84.0.0-bb.4] - 2025-12-01
+
+### Added
+
+- Added `docs/migration-oss.md` with comprehensive step-by-step guide for migrating from legacy Nexus Repository Manager (H2 database) to NXRM-HA (PostgreSQL) for OSS deployments
+- Added `docs/migration-pro.md` with migration guide for Pro license deployments
+- Added PVC configuration values for OSS deployments with file-based blob storage:
+  - `upstream.storageClass.enabled` - Enable custom storage class creation
+  - `upstream.storageClass.name` - Specify cluster storage class (local-path, gp2, managed-csi, etc.)
+  - `upstream.pvc.accessModes` - PVC access mode (default: ReadWriteOnce)
+  - `upstream.pvc.storage` - PVC storage size (default: 20Gi)
+  - `upstream.pvc.volumeClaimTemplate.enabled` - Enable for OSS mode with file-based blob storage
+  - `upstream.pvc.existingClaim` - Use existing PVC if already created
+- Added `network-policies/egress-s3.yaml` with egress policies for Nexus outreach and blobstorage job
+
+### Changed
+
+- Moved `networkpolicies/egress-s3.yaml` to `network-policies/egress-s3.yaml` for consistent directory naming
+- Updated `network-policies/istio.yaml` to dynamically add ingress rules for Docker registry ports configured in `nexus.docker.registries`
+
 ## [84.0.0-bb.3] - 2025-11-04
 
 ### Added

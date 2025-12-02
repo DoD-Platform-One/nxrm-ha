@@ -492,6 +492,20 @@ upstream:
       annotations: {}
       publishNotReadyAddresses: true # We want all pods in the StatefulSet to have their addresses published even before they're ready.
 
+  # PVC Configuration for blob storage
+  # IMPORTANT: For OSS deployments without external blob storage (S3/Azure/NFS),
+  # enable volumeClaimTemplate to persist blob data across pod restarts.
+  # Without this, blob data is stored in an EmptyDir (temporary storage) and will be lost on pod deletion.
+  storageClass:
+    enabled: false  # Set to true to create a custom storage class
+    name: local-path  # Specify your cluster's storage class (local-path, gp2, managed-csi, etc.)
+  pvc:
+    accessModes: ReadWriteOnce
+    storage: 20Gi  # Adjust based on your artifact storage needs
+    volumeClaimTemplate:
+      enabled: true  # Enable for OSS mode with file-based blob storage
+    existingClaim: null  # Use existing PVC name if already created
+
   secret:
     secretProviderClass: "secretProviderClass"
     provider: provider # e.g. aws, azure etc
