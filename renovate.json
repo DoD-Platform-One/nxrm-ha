@@ -12,7 +12,6 @@
         "helmv3"
     ],
     "ignorePaths": [
-        "chart/charts/**",
         "chart/examples/**",
         "chart/scripts/**"
     ],
@@ -29,6 +28,12 @@
             "groupName": "Ironbank",
             "versioning": "loose",
             "allowedVersions": "!/-(amd64|arm64)$/"
+        },
+        {
+            "matchDatasources": [
+                "helm"
+            ],
+            "groupName": "Ironbank"
         }
     ],
     "customManagers": [
