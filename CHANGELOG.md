@@ -4,6 +4,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ---
 
+## [88.0.0-bb.0] (2026-02-03)
+
+### Added
+
+- Added `upstream.nexus.extraLabels.app: nxrm-ha` for Prometheus ServiceMonitor compatibility
+- Added retry logic to tolerate 503 errors during repo creation
+
+### Changed
+
+- migrated to bb-common
+- update nxrm-ha subchart 84.0.0 -> 88.0.0
+- update gluon 0.9.2 -> 0.9.7
+- registry1.dso.mil/ironbank/sonatype/nexus/nexus 3.84.0-03 -> 3.88.0-08-4909530
+- registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal 9.5 -> 9.7
+- registry1.dso.mil/ironbank/opensource/postgres/postgresql:16.9 -> registry1.dso.mil/ironbank/opensource/postgres/postgresql:16
+
 ## [84.0.0-bb.4] - 2025-12-01
 
 ### Added

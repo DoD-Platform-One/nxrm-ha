@@ -1,7 +1,7 @@
 <!-- Warning: Do not manually edit this file. See notes on gluon + helm-docs at the end of this file for more information. -->
 # nxrm-ha
 
-![Version: 84.0.0-bb.4](https://img.shields.io/badge/Version-84.0.0--bb.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 3.84.0](https://img.shields.io/badge/AppVersion-3.84.0-informational?style=flat-square) ![Maintenance Track: bb_integrated](https://img.shields.io/badge/Maintenance_Track-bb_integrated-green?style=flat-square)
+![Version: 88.0.0-bb.0](https://img.shields.io/badge/Version-88.0.0--bb.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 3.88.0-08-4909530](https://img.shields.io/badge/AppVersion-3.88.0--08--4909530-informational?style=flat-square) ![Maintenance Track: bb_maintained](https://img.shields.io/badge/Maintenance_Track-bb_maintained-yellow?style=flat-square)
 
 Resilient Deployment of Sonatype Nexus Repository - Universal Binary repository
 
@@ -41,27 +41,14 @@ helm install nxrm-ha chart/
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| hostname | string | `"nxrm-ha"` | Big Bang Additions |
+| hostname | string | `"nexus"` | Big Bang Additions When Big Bang deploys packages, it expects certain integrations (Istio, monitoring, network policies) to be enabled by default. To ensure nxrm-ha works seamlessly with Big Bang deployments, the chart defaults match Big Bang's global configuration. See docs/BIGBANG_VALUES_PARITY.md for details. |
 | domain | string | `"dev.bigbang.mil"` |  |
-| istio.enabled | bool | `false` |  |
-| istio.hardened.enabled | bool | `false` |  |
-| istio.hardened.customAuthorizationPolicies | list | `[]` |  |
-| istio.hardened.outboundTrafficPolicyMode | string | `"REGISTRY_ONLY"` |  |
-| istio.hardened.customServiceEntries | list | `[]` |  |
-| istio.hardened.monitoring.enabled | bool | `true` |  |
-| istio.hardened.monitoring.namespaces[0] | string | `"monitoring"` |  |
-| istio.hardened.monitoring.principals[0] | string | `"cluster.local/ns/monitoring/sa/monitoring-monitoring-kube-prometheus"` |  |
-| istio.injection | string | `"disabled"` |  |
-| istio.nexus.gateways[0] | string | `"istio-gateway/public-ingressgateway"` |  |
-| istio.nexus.hosts[0] | string | `"{{ .Values.hostname }}.{{ .Values.domain }}"` |  |
-| istio.mtls.mode | string | `"STRICT"` |  |
-| networkPolicies.enabled | bool | `false` |  |
-| networkPolicies.ingressLabels.app | string | `"istio-ingressgateway"` |  |
-| networkPolicies.ingressLabels.istio | string | `"ingressgateway"` |  |
-| networkPolicies.additionalPolicies | list | `[]` |  |
+| networkPolicies | object | `{"egress":{"from":{"jobs":{"podSelector":{"matchLabels":{"app.kubernetes.io/component":"job","app.kubernetes.io/name":"nxrm-ha"}},"to":{"cidr":{"0.0.0.0/0:443":true}}},"nexus":{"podSelector":{"matchLabels":{"app.kubernetes.io/name":"nxrm-ha"}},"to":{"cidr":{"0.0.0.0/0:443":true}}},"postgresql":{"podSelector":{"matchLabels":{"app.kubernetes.io/name":"postgresql"}}}}},"enabled":true,"ingress":{"to":{"nexus:5000":{"from":{"definition":{"gateway":true}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"nxrm-ha"}}},"nexus:8081":{"from":{"definition":{"gateway":true,"monitoring":true}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"nxrm-ha"}}},"postgresql:5432":{"from":{"k8s":{"*/nxrm-ha":true}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"postgresql"}}}}}}` | Network Policies configuration (bb-common) See https://repo1.dso.mil/big-bang/product/packages/bb-common/-/tree/main/docs |
+| istio | object | `{"authorizationPolicies":{"custom":[{"name":"allow-gateway-ingress","spec":{"action":"ALLOW","rules":[{"from":[{"source":{"namespaces":["istio-gateway"]}}]}],"selector":{"matchLabels":{"app.kubernetes.io/name":"nxrm-ha"}}}},{"name":"allow-monitoring","spec":{"action":"ALLOW","rules":[{"to":[{"operation":{"paths":["/service/rest/metrics/*"],"ports":["8081"]}}]},{"from":[{"source":{"namespaces":["monitoring"]}}],"to":[{"operation":{"ports":["8081"]}}]}],"selector":{"matchLabels":{"app.kubernetes.io/name":"nxrm-ha"}}}},{"name":"allow-postgres-nexus","spec":{"action":"ALLOW","rules":[{"from":[{"source":{"namespaces":["{{ .Release.Namespace }}"]}}]},{"to":[{"operation":{"ports":["5432"]}}]}],"selector":{"matchLabels":{"app.kubernetes.io/name":"postgresql"}}}}],"enabled":true},"enabled":true,"mtls":{"mode":"STRICT"},"sidecar":{"enabled":true,"outboundTrafficPolicyMode":"REGISTRY_ONLY"}}` | Istio configuration (bb-common) |
+| routes | object | `{"inbound":{"nexus":{"enabled":true,"gateways":["istio-gateway/public-ingressgateway"],"hosts":["{{ .Values.hostname }}.{{ .Values.domain }}"],"port":8081,"service":"nxrm-ha"}},"outbound":{"nuget":{"enabled":true,"hosts":["api.nuget.org"]},"sonatype":{"enabled":true,"hosts":["repo1.maven.org","oss.sonatype.org","repository.sonatype.org"]}}}` | Routes configuration (bb-common) Generates VirtualServices and ServiceEntries |
 | custom_admin_password | string | `""` |  |
 | custom_metrics_password | string | `""` |  |
-| monitoring.enabled | bool | `false` |  |
+| monitoring.enabled | bool | `true` |  |
 | monitoring.serviceMonitor.createMetricsUser | bool | `false` |  |
 | monitoring.serviceMonitor.additionalLabels | object | `{}` |  |
 | monitoring.serviceMonitor.scheme | string | `"http"` |  |
@@ -107,7 +94,7 @@ helm install nxrm-ha chart/
 | proxy.request.data[0].httpsAuthNtlmDomain | string | `nil` |  |
 | proxy.request.data[0].nonProxyHosts | list | `[]` |  |
 | job_image.repository | string | `"registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal"` |  |
-| job_image.tag | float | `9.5` |  |
+| job_image.tag | float | `9.7` |  |
 | job_image.pullPolicy | string | `"IfNotPresent"` |  |
 | nexus.database.host | string | `""` |  |
 | nexus.database.user | string | `""` |  |
@@ -153,6 +140,7 @@ helm install nxrm-ha chart/
 | upstream.secret.existingDbSecret | object | `{"enabled":true}` | Use an existing secret for the database variables: DB_NAME, DB_HOST, DB_USER, DB_PASSWORD |
 | upstream.secret.existingDbSecret.enabled | bool | `true` | Enabled the use of an already created secret, you need to uncomment the values from additionalEnv |
 | upstream.secret.license.existingSecret | bool | `false` | Use an already created secret with the license contents in base64, it takes the name from the above field -> name: nexus-repo-license.lic and the mount path from below: licenseSecret.mountPath |
+| upstream.nexus.extraLabels | object | `{"app":"nxrm-ha"}` | Add app label for Prometheus ServiceMonitor compatibility |
 | postgresql.install | bool | `true` |  |
 | postgresql.fullnameOverride | string | `"nexus-postgresql"` |  |
 | postgresql.auth.database | string | `"nexus"` |  |
@@ -161,7 +149,7 @@ helm install nxrm-ha chart/
 | postgresql.persistence.size | string | `"8Gi"` |  |
 | postgresql.image.registry | string | `"registry1.dso.mil"` |  |
 | postgresql.image.repository | string | `"ironbank/opensource/postgres/postgresql"` |  |
-| postgresql.image.tag | string | `"16.9"` |  |
+| postgresql.image.tag | string | `"16"` |  |
 | postgresql.image.pullPolicy | string | `"IfNotPresent"` |  |
 | postgresql.primary.extendedConfiguration | string | `"ALTER SYSTEM SET max_connections = 350;\nALTER SYSTEM SET shared_buffers = '256MB';\nSELECT pg_reload_conf();\n"` |  |
 | postgresql.resources.requests.memory | string | `"1Gi"` |  |

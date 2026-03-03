@@ -56,9 +56,17 @@ The main change is restructuring your values file. Big Bang additions stay at ro
 ### Example Values File
 
 ```yaml
-addons:
+packages:
   nxrm-ha:
+    namespace:
+      name: nxrm-ha
+    helmRelease:
+      namespace: "bigbang"
     enabled: true
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/maintained/nxrm-ha.git
+      tag: 86.2.0-bb.0
     values:
       # Big Bang-specific configurations
       hostname: nexus
@@ -266,15 +274,29 @@ kubectl delete virtualservice -n $NEXUS_NAMESPACE --all
 
 ### Step 4: Deploy NXRM-HA Chart
 
-Configure the `nxrm-ha` addon in your Big Bang values. **Important:** Ensure database credentials, custom admin password, and blobstore settings match your existing `nexusRepositoryManager` deployment.
+Configure the `nxrm-ha` package in your Big Bang values. **Important:** Ensure database credentials, custom admin password, and blobstore settings match your existing `nexusRepositoryManager` deployment.
 
 ```yaml
 # nxrm-ha-migration.yaml
 addons:
   nexusRepositoryManager:
     enabled: true  # Keep old one running during migration
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/packages/nexus.git
+      tag: "88.0.0-bb.0"
+
+packages:
   nxrm-ha:
+    namespace:
+      name: nxrm-ha
+    helmRelease:
+      namespace: "bigbang"
     enabled: true
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/maintained/nxrm-ha.git
+      tag: 88.0.0-bb.0
     values:
       custom_admin_password: "SomeSecurePassword123!"  # MUST match existing admin password
       realms:
@@ -301,9 +323,6 @@ addons:
                   blobStoreName: "your-nexus-blobstore"
                   strictContentTypeValidation: true
                   writePolicy: "allow_once"
-                cleanup:
-                  policyNames:
-                    - "string"
                 component:
                   proprietaryComponents: true
                 docker:
@@ -351,31 +370,7 @@ addons:
           clustered: true
           container:
             env:
-              nexusDBName: nexus
-              nexusDBPort: 5432
               install4jAddVmParams: "-Xms2703m -Xmx2703m -Dnexus.datastore.nexus.maximumPoolSize=80"
-              jdbcUrlParams: null # Must start with a '?' e.g. "?foo=bar&baz=foo"
-              zeroDowntimeEnabled: false
-            # Override default additionalEnv to remove empty LICENSE_FILE (OSS default)
-            # Keep DB vars but omit LICENSE_FILE - chart sets it automatically from license secret
-            additionalEnv:
-              - name: DB_NAME
-                value: "nexus"
-              - name: DB_HOST
-                valueFrom:
-                  secretKeyRef:
-                    name: nexus-postgresql
-                    key: DB_HOST
-              - name: DB_USER
-                valueFrom:
-                  secretKeyRef:
-                    name: nexus-postgresql
-                    key: DB_USER
-              - name: DB_PASSWORD
-                valueFrom:
-                  secretKeyRef:
-                    name: nexus-postgresql
-                    key: DB_PASSWORD
         secret:
           license:
             licenseSecret:
@@ -487,30 +482,22 @@ Run these repair tasks manually via the Nexus UI:
    - Task frequency: `Manual`
    - Click **Create task**, then click **Run**
 
-4. **Third:** Create and run **Repair - Reconcile component database from blob store**
-   - Task name: `Reconcile blob store`
-   - Blob store: `default` (or your blob store name)
-   - Task frequency: `Manual`
-   - Click **Create task**, then click **Run**
-   - **Wait for this task to complete before proceeding** (check task status)
-   - This scans the blob store directory and updates the database with blob metadata
-
-5. **Fourth:** Create and run **Repair - Recalculate blob store storage**
+4. **Third:** Create and run **Repair - Recalculate blob store storage**
    - Task name: `Recalculate blob store metrics`
    - Blob store: `default` (or your blob store name)
    - Task frequency: `Manual`
    - Click **Create task**, then click **Run**
    - This updates the Blob Count and Total Size metrics displayed in the UI
 
-6. **(If using Helm repositories):** Create and run **Repair - Rebuild Helm metadata**
+5. **(If using Helm repositories):** Create and run **Repair - Rebuild Helm metadata**
 
-7. **Verify Scheduled Tasks**: Navigate to **Administration** → **System** → **Tasks** and verify your previously configured scheduled tasks are present. Recreate any missing tasks (e.g., cleanup policies, repository health checks, compact blob store).
+6. **Verify Scheduled Tasks**: Navigate to **Administration** → **System** → **Tasks** and verify your previously configured scheduled tasks are present. Recreate any missing tasks (e.g., cleanup policies, repository health checks, compact blob store).
 
 **Important Notes:**
-- The **Reconcile** task is essential - it syncs the blob store files with the database
 - The **Recalculate** task updates UI metrics - without it, Blob Store page shows 0 blobs
 - All tasks must complete successfully before the migration is considered complete
 - Monitor task progress in the Tasks UI before proceeding
+- **Note:** The "Repair - Reconcile component database from blob store" task was removed in Nexus 3.83.0 and is no longer needed for migrations
 
 ### Step 7: Disable Old Addon (GitOps)
 
@@ -533,8 +520,8 @@ If issues occur during or after migration, you can rollback to the old deploymen
 ### Option 1: Using GitOps/Flux
 
 ```yaml
-# 1. Disable nxrm-ha addon in Big Bang values
-addons:
+# 1. Disable nxrm-ha package in Big Bang values
+packages:
   nxrm-ha:
     enabled: false
 
@@ -542,6 +529,10 @@ addons:
 addons:
   nexusRepositoryManager:
     enabled: true
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/packages/nexus.git
+      tag: "88.0.0-bb.0"
     # ... your previous values
 ```
 

@@ -1,9 +1,12 @@
 dependencies:
 - name: nxrm-ha
   repository: https://sonatype.github.io/helm3-charts/
-  version: 84.0.0
+  version: 88.0.0
 - name: gluon
   repository: oci://registry1.dso.mil/bigbang
-  version: 0.9.2
-digest: sha256:151f86ed225293ae648e3753079798e31f8b2fe7535899bc791c9b746d1e1623
-generated: "2025-09-28T22:41:06.125987-05:00"
+  version: 0.9.7
+- name: bb-common
+  repository: oci://registry1.dso.mil/bigbang
+  version: 0.14.0
+digest: sha256:5e68fbebe40b1b08fe6578335645bc9a2a5f746c51a6e0cc223c24964e5cf3a2
+generated: "2026-03-03T15:51:30.038564-06:00"

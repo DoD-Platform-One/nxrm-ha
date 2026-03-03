@@ -1,3 +1,104 @@
-addons:
+packages:
   nxrm-ha:
+    namespace:
+      name: nxrm-ha
+    helmRelease:
+      namespace: "bigbang"
     enabled: true
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/maintained/nxrm-ha.git
+    values:
+      persistence:
+        # Do NOT set this below 5Gi, nexus will fail to boot
+        storageSize: 5Gi
+      nexus:
+        docker:
+          enabled: true
+          registries:
+            - host: containers.dev.bigbang.mil
+              port: 5000
+        repository:
+          enabled: true
+          repo:
+            - name: "containers"
+              format: "docker"
+              type: "hosted"
+              repo_data:
+                name: "containers"
+                online: true
+                storage:
+                  blobStoreName: "default"
+                  strictContentTypeValidation: true
+                  writePolicy: "allow_once"
+                component:
+                  proprietaryComponents: true
+                docker:
+                  v1Enabled: false
+                  forceBasicAuth: true
+                  httpPort: 5000
+      # Package-specific overrides (bb-common structure)
+      networkPolicies:
+        enabled: true
+      istio:
+        enabled: true
+        sidecar:
+          enabled: true
+        authorizationPolicies:
+          enabled: true
+      routes:
+        inbound:
+          nexus:
+            enabled: true
+        outbound:
+          cypress:
+            enabled: true
+            hosts:
+              - registry.npmjs.org
+              - download.cypress.io
+              - cdn.cypress.io
+              - repo1.dso.mil
+              - registry1.dso.mil
+              - ib-prod-harbor-storage.s3.us-gov-west-1.amazonaws.com
+              - ib-prod-harbor-storage.s3.us-gov-east-1.amazonaws.com
+              - nexus.dev.bigbang.mil
+              - containers.dev.bigbang.mil
+      bbtests:
+        enabled: true
+        cypress:
+          envs:
+            cypress_nexus_url: "https://nexus.dev.bigbang.mil"
+        scripts:
+          envs:
+            docker_host: "containers.dev.bigbang.mil"
+            docker_host_tls_enabled: "true"
+
+# Kyverno policy exceptions for nxrm-ha cypress test pod
+# The cypress test uses hostPath volumes for logs/screenshots/videos
+kyvernoPolicies:
+  values:
+    policies:
+      restrict-host-path-mount:
+        exclude:
+          any:
+            - resources:
+                namespaces:
+                  - nxrm-ha
+                names:
+                  - nxrm-ha-cypress-test
+      restrict-host-path-write:
+        exclude:
+          any:
+            - resources:
+                namespaces:
+                  - nxrm-ha
+                names:
+                  - nxrm-ha-cypress-test
+      restrict-volume-types:
+        exclude:
+          any:
+            - resources:
+                namespaces:
+                  - nxrm-ha
+                names:
+                  - nxrm-ha-cypress-test

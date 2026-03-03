@@ -12,10 +12,17 @@ If you are performing an upgrade of Big Bang with Nexus currently deployed, This
 
 Updating values in Big Bang after installation would look like:
 
-```
-addons:
+```yaml
+packages:
   nxrm-ha:
+    namespace:
+      name: nxrm-ha
+    helmRelease:
+      namespace: "bigbang"
     enabled: true
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/maintained/nxrm-ha.git
     values:
       secret:
         enabled: false

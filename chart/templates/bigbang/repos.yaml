@@ -78,7 +78,7 @@ spec:
                 "$BASE_URL/service/rest/v1/blobstores/file/default" \
                 -H "accept: application/json")
             
-            if [ $BLOB_STATUS -ne 200 ]; then
+            if [ "$BLOB_STATUS" -ne 200 ]; then
               echo "[+] Default blobstore does not exist, creating it..."
               curl -s -X POST \
                   -u admin:"$API_CREDENTIALS" \
@@ -98,16 +98,33 @@ spec:
             # repo creation
             {{- range .Values.nexus.repository.repo }}
             echo "[+] Checking for repository {{ .name }} ({{ .format }}/{{ .type }})"
-            STATUS=$(curl -v -X GET -s -o /dev/null -w '%{http_code}' \
-                -u admin:"$API_CREDENTIALS" \
-                "$BASE_URL/service/rest/v1/repositories/{{ .format }}/{{ .type }}/{{ .name }}" \
-                -H "accept: application/json" \
-                -H "Content-Type: application/json" \
-            )
-            
+
+            # Initialize retry variables
+            MAX_RETRIES=5;
+            RETRY_COUNT=0;
+            STATUS=0;
+
+            while [ "$RETRY_COUNT" -lt "$MAX_RETRIES" ]; do
+              STATUS=$(curl -v -X GET -s -o /dev/null -w '%{http_code}' \
+                  -u admin:"$API_CREDENTIALS" \
+                  "$BASE_URL/service/rest/v1/repositories/{{ .format }}/{{ .type }}/{{ .name }}" \
+                  -H "accept: application/json" \
+                  -H "Content-Type: application/json" \
+              )
+
+              if [ "$STATUS" -eq 503 ]; then
+                RETRY_COUNT=$((RETRY_COUNT + 1))
+                echo "[!] Received 503 for {{ .name }}. Retry $RETRY_COUNT/$MAX_RETRIES in 1s..."
+                sleep 1
+              else
+                # If it's 200, 404, or anything else, break the loop and proceed
+                break
+              fi
+            done
+
             echo "[+] Repository status: $STATUS"
-            if [ $STATUS -eq 200 ]
-            then
+
+            if [ "$STATUS" -eq 200 ]; then
               echo "[+] Repository {{ .name }} already exists - skipping update"
               # No need to update, just continue to the next repository
               # This makes the job idempotent and prevents 405 errors when repo already exists

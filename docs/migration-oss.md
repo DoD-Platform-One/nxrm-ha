@@ -145,8 +145,22 @@ First, deploy NXRM-HA with its PostgreSQL subchart:
 addons:
   nexusRepositoryManager:
     enabled: true  # Keep old one running during migration
-  nxrmha:
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/packages/nexus.git
+      tag: "88.0.0-bb.0"
+
+packages:
+  nxrm-ha:
+    namespace:
+      name: nxrm-ha
+    helmRelease:
+      namespace: "bigbang"
     enabled: true
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/maintained/nxrm-ha.git
+      tag: 88.0.0-bb.0
     values:
       # Recommended: Set the admin password to match your old Nexus password
       # The migration will preserve the old password in the database, but setting it here
@@ -241,10 +255,10 @@ Download the nexus-db-migrator tool:
 
 ```bash
 # Download the migration tool locally
-curl -OLJ https://download.sonatype.com/nexus/nxrm3-migrator/nexus-db-migrator-3.86.2-01.jar
+curl -OLJ https://download.sonatype.com/nexus/nxrm3-migrator/nexus-db-migrator-3.88.0-08.jar
 ```
 
-> **Note**: The above downloads version 3.86.2-01. For the latest version of the migration tool, check the [Sonatype Downloads page](https://help.sonatype.com/en/download.html#nexus-repositorytm-database-migrator). Always use a migration tool version that matches or is close to your Nexus Repository version for best compatibility.
+> **Note**: The above downloads version 3.88.0-08. For the latest version of the migration tool, check the [Sonatype Downloads page](https://help.sonatype.com/en/download.html#nexus-repositorytm-database-migrator). Always use a migration tool version that matches or is close to your Nexus Repository version for best compatibility.
 
 Note: We'll copy this to the migration pod in the next steps.
 
@@ -341,7 +355,7 @@ spec:
     fsGroup: 2000
   containers:
   - name: migrator
-    image: registry1.dso.mil/ironbank/sonatype/nexus/nexus:3.84.0-03
+    image: registry1.dso.mil/ironbank/sonatype/nexus/nexus:3.88.0-08-4909530
     command: ["/bin/sh", "-c", "while true; do sleep 3600; done"]
     volumeMounts:
     - name: nexus-data
@@ -363,7 +377,7 @@ EOF
 kubectl wait --for=condition=ready pod nexus-migration -n nexus-repository-manager --timeout=60s
 
 # Copy the migration tool to the migration pod
-kubectl cp nexus-db-migrator-3.86.2-01.jar nexus-repository-manager/nexus-migration:/nexus-data/db/nexus-db-migrator-3.86.2-01.jar -c migrator
+kubectl cp nexus-db-migrator-3.88.0-08.jar nexus-repository-manager/nexus-migration:/nexus-data/db/nexus-db-migrator-3.88.0-08.jar -c migrator
 ```
 
 **Important Notes:**
@@ -402,7 +416,7 @@ cd /nexus-data/db
 cat > app.properties << EOF
 spring.datasource.url=jdbc:postgresql://${POSTGRES_HOST}:5432/${POSTGRES_DB}?user=${POSTGRES_USER}&password=${POSTGRES_PASSWORD}
 spring.datasource.hikari.jdbc-url=jdbc:postgresql://${POSTGRES_HOST}:5432/${POSTGRES_DB}?user=${POSTGRES_USER}&password=${POSTGRES_PASSWORD}
-spring.batch.jdbc.initialize-schema=never
+spring.batch.jdbc.initialize-schema=always
 EOF
 
 # Run the migration (answer 'y' when prompted)
@@ -474,7 +488,7 @@ spec:
     fsGroup: 2000
   containers:
   - name: receiver
-    image: registry1.dso.mil/ironbank/sonatype/nexus/nexus:3.84.0-03
+    image: registry1.dso.mil/ironbank/sonatype/nexus/nexus:3.88.0-08-4909530
     command: ["/bin/sh", "-c", "while true; do sleep 3600; done"]
     volumeMounts:
     - name: nxrm-data
@@ -592,35 +606,27 @@ Run these repair tasks manually via the Nexus UI:
    - Task frequency: `Manual`
    - Click **Create task**, then click **Run**
 
-4. **Third:** Create and run **Repair - Reconcile component database from blob store**
-   - Task name: `Reconcile blob store`
-   - Blob store: `default` (or your blob store name)
-   - Task frequency: `Manual`
-   - Click **Create task**, then click **Run**
-   - **Wait for this task to complete before proceeding** (check task status)
-   - This scans the blob store directory and updates the database with blob metadata
-
-5. **Fourth:** Create and run **Repair - Recalculate blob store storage**
+4. **Third:** Create and run **Repair - Recalculate blob store storage**
    - Task name: `Recalculate blob store metrics`
    - Blob store: `default`
    - Task frequency: `Manual`
    - Click **Create task**, then click **Run**
    - This updates the Blob Count and Total Size metrics displayed in the UI
 
-6. **(If using Helm repositories):** Create and run **Repair - Rebuild Helm metadata**
+5. **(If using Helm repositories):** Create and run **Repair - Rebuild Helm metadata**
 
-7. **Verify Scheduled Tasks**: Navigate to **Administration** → **System** → **Tasks** and verify your previously configured scheduled tasks are present. Recreate any missing tasks (e.g., cleanup policies, repository health checks, compact blob store).
+6. **Verify Scheduled Tasks**: Navigate to **Administration** → **System** → **Tasks** and verify your previously configured scheduled tasks are present. Recreate any missing tasks (e.g., cleanup policies, repository health checks, compact blob store).
 
-8. **Cleanup Migration Network Policies**: Remove the temporary network policies created in Step 5:
+7. **Cleanup Migration Network Policies**: Remove the temporary network policies created in Step 5:
    ```bash
    kubectl delete networkpolicy allow-migration-egress-postgres -n nexus-repository-manager
    kubectl delete networkpolicy allow-migration-to-postgres -n nxrm-ha
    ```
 
 **Important Notes:**
-- The **Reconcile** task is essential - it syncs the blob store files with the database
 - The **Recalculate** task updates UI metrics - without it, Blob Store page shows 0 blobs
 - All tasks must complete successfully before the migration is considered complete
+- **Note:** The "Repair - Reconcile component database from blob store" task was removed in Nexus 3.83.0 and is no longer needed for migrations
 
 ### Step 11: Disable Old Addon (GitOps)
 
@@ -643,8 +649,8 @@ If issues occur during or after migration, you can rollback to the old deploymen
 ### Option 1: Using GitOps/Flux
 
 ```yaml
-# 1. Disable nxrm-ha addon in Big Bang values
-addons:
+# 1. Disable nxrm-ha package in Big Bang values
+packages:
   nxrm-ha:
     enabled: false
 
@@ -652,6 +658,10 @@ addons:
 addons:
   nexusRepositoryManager:
     enabled: true
+    sourceType: "git"
+    git:
+      repo: https://repo1.dso.mil/big-bang/product/packages/nexus.git
+      tag: "86.0.0-bb.0"
     # ... your previous values
 ```
 
