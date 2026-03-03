@@ -11,7 +11,7 @@ metadata:
     {{- include "nexus.labels" $ | nindent 4 }}
 spec:
   gateways:
-  {{- range $.Values.istio.nexus.gateways }}
+  {{- range $.Values.routes.inbound.nexus.gateways }}
     - {{ . }}
   {{- end }}
   hosts:

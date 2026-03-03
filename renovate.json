@@ -31,9 +31,27 @@
         },
         {
             "matchDatasources": [
+                "docker"
+            ],
+            "matchPackageNames": [
+                "ironbank/opensource/postgres/postgresql",
+                "registry1.dso.mil/ironbank/opensource/postgres/postgresql"
+            ],
+            "enabled": false,
+            "description": "PostgreSQL uses major version tag (16) which auto-updates via registry"
+        },
+        {
+            "matchDatasources": [
                 "helm"
             ],
             "groupName": "Ironbank"
+        },
+        {
+            "matchPackageNames": [
+                "registry1.dso.mil/ironbank/sonatype/nexus/nexus"
+            ],
+            "groupName": "Nexus Container Images",
+            "description": "Group nexusTag and nexusInitContainerTag updates together"
         }
     ],
     "customManagers": [
@@ -45,6 +63,29 @@
             "matchStrings": [
                 "image:[^\\S\\r\\n]+(?<depName>.+)\\s+tag:[^\\S\\r\\n]+(?<currentValue>[\\d\\.]+)"
             ],
+            "datasourceTemplate": "docker"
+        },
+        {
+            "customType": "regex",
+            "description": "Update Nexus container image tags in values.yaml",
+            "managerFilePatterns": [
+                "/^chart/values\\.yaml$/"
+            ],
+            "matchStrings": [
+                "repository:\\s*(?<depName>registry1\\.dso\\.mil/ironbank/sonatype/nexus/nexus)\\s+nexusTag:\\s*(?<currentValue>[\\d\\.-]+)"
+            ],
+            "datasourceTemplate": "docker"
+        },
+        {
+            "customType": "regex",
+            "description": "Update Nexus init container image tag in values.yaml",
+            "managerFilePatterns": [
+                "/^chart/values\\.yaml$/"
+            ],
+            "matchStrings": [
+                "nexusInitContainerTag:\\s*(?<currentValue>[\\d\\.-]+)"
+            ],
+            "depNameTemplate": "registry1.dso.mil/ironbank/sonatype/nexus/nexus",
             "datasourceTemplate": "docker"
         },
         {

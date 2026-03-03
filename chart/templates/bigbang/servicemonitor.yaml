@@ -19,7 +19,7 @@ spec:
   endpoints:
     - interval: 30s
       path: /service/rest/metrics/prometheus
-      port: http-nexus-ui
+      port: nexus-ui
       {{- if .Values.monitoring.serviceMonitor.createMetricsUser }}
       basicAuth:
         password:

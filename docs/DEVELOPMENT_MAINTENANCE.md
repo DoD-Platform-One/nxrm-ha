@@ -86,10 +86,16 @@ The proxy job runs as a post-install/post-upgrade hook with weight "20" and incl
 Deploy with the following Big Bang override values, in addition to (from the BB repo) ./docs/assets/configs/examples/policy-overrides-k3d.yaml, to test the repo job and monitoring interaction:
 
 ```yaml
-addons:
+packages:
   nxrm-ha:
+    namespace:
+      name: nxrm-ha
+    helmRelease:
+      namespace: "bigbang"
     enabled: true
+    sourceType: "git"
     git:
+      repo: https://repo1.dso.mil/big-bang/product/maintained/nxrm-ha.git
       tag: null
       branch: "name-of-your-development-branch"
     values:
@@ -116,9 +122,6 @@ addons:
                   blobStoreName: "default"
                   strictContentTypeValidation: true
                   writePolicy: "allow_once"
-                cleanup:
-                  policyNames:
-                    - "string"
                 component:
                   proprietaryComponents: true
                 docker:
@@ -160,10 +163,16 @@ sso:
     # Fill this in with the result from `curl https://keycloak.dev.bigbang.mil/auth/realms/baby-yoda/protocol/saml/descriptor ; echo`
     metadata: 'xxxxxxxxxxxxxxx'
 
-addons:
+packages:
   nxrm-ha:
+    namespace:
+      name: nxrm-ha
+    helmRelease:
+      namespace: "bigbang"
     enabled: true
+    sourceType: "git"
     git:
+      repo: https://repo1.dso.mil/big-bang/product/maintained/nxrm-ha.git
       tag: null
       branch: "name-of-your-development-branch"
     values:
@@ -173,11 +182,7 @@ addons:
           clustered: true
           container:
             env:
-              nexusDBName: nexus
-              nexusDBPort: 5432
               install4jAddVmParams: "-Xms2703m -Xmx2703m -Dnexus.datastore.nexus.maximumPoolSize=80"
-              jdbcUrlParams: null # Must start with a '?' e.g. "?foo=bar&baz=foo"
-              zeroDowntimeEnabled: false
         postgresql:
           primary:
             extendedConfiguration: |

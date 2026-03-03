@@ -1,39 +1,162 @@
 # -- Big Bang Additions
-hostname: nxrm-ha
+# When Big Bang deploys packages, it expects certain integrations (Istio, monitoring,
+# network policies) to be enabled by default. To ensure nxrm-ha works seamlessly with
+# Big Bang deployments, the chart defaults match Big Bang's global configuration.
+# See docs/BIGBANG_VALUES_PARITY.md for details.
+hostname: nexus
 domain: dev.bigbang.mil
 
-istio:
-  enabled: false
-  hardened:
-    enabled: false
-    customAuthorizationPolicies: []
-    outboundTrafficPolicyMode: "REGISTRY_ONLY"
-    customServiceEntries: []
-    monitoring:
-      enabled: true
-      namespaces:
-        - monitoring
-      principals:
-        - cluster.local/ns/monitoring/sa/monitoring-monitoring-kube-prometheus
-  injection: disabled
-  nexus:
-    gateways:
-      - "istio-gateway/public-ingressgateway"
-    hosts:
-      - "{{ .Values.hostname }}.{{ .Values.domain }}"
-  mtls:
-    # STRICT = Allow only mutual TLS traffic
-    # PERMISSIVE = Allow both plain text and mutual TLS traffic
-    mode: STRICT
-
+# -- Network Policies configuration (bb-common)
+# See https://repo1.dso.mil/big-bang/product/packages/bb-common/-/tree/main/docs
 networkPolicies:
-  enabled: false
-  ingressLabels:
-    app: istio-ingressgateway
-    istio: ingressgateway
-  # Additional network policies
-  # ref: https://kubernetes.io/docs/concepts/services-networking/network-policies/
-  additionalPolicies: []
+  enabled: true
+  # Pod selector definitions for egress rules
+  egress:
+    from:
+      # Nexus main application
+      nexus:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: nxrm-ha
+        to:
+          # Allow egress to external HTTPS (S3, proxied repos, etc.)
+          cidr:
+            0.0.0.0/0:443: true
+      # PostgreSQL (when installed internally)
+      postgresql:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: postgresql
+      # Configuration jobs
+      jobs:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: nxrm-ha
+            app.kubernetes.io/component: job
+        to:
+          cidr:
+            0.0.0.0/0:443: true
+  # Pod selector definitions for ingress rules
+  ingress:
+    to:
+      # Nexus main application - allow from gateway and monitoring
+      nexus:8081:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: nxrm-ha
+        from:
+          definition:
+            gateway: true
+            monitoring: true
+      # Docker registry - allow from gateway (port 5000)
+      nexus:5000:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: nxrm-ha
+        from:
+          definition:
+            gateway: true
+      # PostgreSQL - allow from nexus pods
+      postgresql:5432:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: postgresql
+        from:
+          k8s:
+            "*/nxrm-ha": true
+
+# -- Istio configuration (bb-common)
+istio:
+  enabled: true
+  # mTLS mode for PeerAuthentication
+  mtls:
+    mode: STRICT
+  # Sidecar configuration
+  sidecar:
+    enabled: true
+    outboundTrafficPolicyMode: REGISTRY_ONLY
+  # AuthorizationPolicy configuration
+  authorizationPolicies:
+    enabled: true
+    # Custom authorization policy to allow traffic from istio-gateway namespace
+    # bb-common creates default deny-all and allow-in-namespace policies,
+    # so we need this custom policy to allow ingress from the gateway
+    custom:
+      - name: allow-gateway-ingress
+        spec:
+          selector:
+            matchLabels:
+              app.kubernetes.io/name: nxrm-ha
+          action: ALLOW
+          rules:
+            - from:
+                - source:
+                    namespaces:
+                      - istio-gateway
+      - name: allow-monitoring
+        spec:
+          selector:
+            matchLabels:
+              app.kubernetes.io/name: nxrm-ha
+          action: ALLOW
+          rules:
+            # Allow metrics scraping from any source (Prometheus may not have Istio sidecar)
+            - to:
+                - operation:
+                    ports:
+                      - "8081"
+                    paths:
+                      - "/service/rest/metrics/*"
+            # Allow other traffic from monitoring namespace (requires mTLS identity)
+            - from:
+                - source:
+                    namespaces:
+                      - monitoring
+              to:
+                - operation:
+                    ports:
+                      - "8081"
+      - name: allow-postgres-nexus
+        spec:
+          selector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+          action: ALLOW
+          rules:
+            - from:
+                - source:
+                    namespaces:
+                      - '{{ .Release.Namespace }}'
+            - to:
+                - operation:
+                    ports:
+                      - "5432"
+
+# -- Routes configuration (bb-common)
+# Generates VirtualServices and ServiceEntries
+routes:
+  # Inbound routes - generates VirtualService for ingress traffic
+  inbound:
+    nexus:
+      enabled: true
+      gateways:
+        - istio-gateway/public-ingressgateway
+      hosts:
+        - "{{ .Values.hostname }}.{{ .Values.domain }}"
+      service: nxrm-ha
+      port: 8081
+  # Outbound routes - generates ServiceEntries for external access
+  outbound:
+    nuget:
+      enabled: true
+      hosts:
+        - api.nuget.org
+    sonatype:
+      enabled: true
+      hosts:
+        - repo1.maven.org
+        - oss.sonatype.org
+        - repository.sonatype.org
 
 # Nexus admin UI password (optional - auto-generated if not provided)
 # Note: If you change admin password via UI, update this value to match
@@ -41,7 +164,7 @@ custom_admin_password: ""
 custom_metrics_password: ""
 
 monitoring:
-  enabled: false
+  enabled: true
   serviceMonitor:
     createMetricsUser: false
     additionalLabels: {}
@@ -107,7 +230,7 @@ proxy:
 # Job image for configuration jobs
 job_image:
   repository: registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal
-  tag: 9.5
+  tag: 9.7
   pullPolicy: IfNotPresent
 
 # Configuration as Code (CaC) settings
@@ -285,7 +408,7 @@ upstream:
     # # Add your own init containers as needed
     initContainers:
       - name: nexus-data-chown
-        image: registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal:9.5
+        image: registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal:9.7
         command: ["/bin/sh", "-c"]
         args:
           - |
@@ -332,8 +455,8 @@ upstream:
     container:
       image:
         repository: registry1.dso.mil/ironbank/sonatype/nexus/nexus
-        nexusTag: 3.84.0-03
-        nexusInitContainerTag: 3.84.0-03
+        nexusTag: 3.88.0-08-4909530
+        nexusInitContainerTag: 3.88.0-08-4909530
       resources:
         # See help documentation, these are minimum system requirements
         requests:
@@ -354,8 +477,6 @@ upstream:
         #   Example: (350 - 30) / 3 replicas = ~100 max, using 80 for safety
         # - Remove OSS mode flag and adjust memory as needed
         # install4jAddVmParams: "-Xms2703m -Xmx2703m -Dnexus.datastore.nexus.maximumPoolSize=80"
-        jdbcUrlParams: null # Must start with a '?' e.g. "?foo=bar&baz=foo"
-        zeroDowntimeEnabled: false
       additionalEnv:
         # Default: OSS mode - Remove LICENSE_FILE entirely to prevent license installer issues
         # The upstream chart always sets LICENSE_FILE env var, so we unset it for OSS mode
@@ -393,7 +514,7 @@ upstream:
     requestLogContainer:
       image:
         repository: registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal
-        tag: 9.5
+        tag: 9.7
       resources:
         limits:
           cpu: "0.2"
@@ -412,7 +533,7 @@ upstream:
     auditLogContainer:
       image:
         repository: registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal
-        tag: 9.5
+        tag: 9.7
       resources:
         limits:
           cpu: "0.2"
@@ -431,7 +552,7 @@ upstream:
     taskLogContainer:
       image:
         repository: registry1.dso.mil/ironbank/redhat/ubi/ubi9-minimal
-        tag: 9.5
+        tag: 9.7
       resources:
         limits:
           cpu: "0.2"
@@ -447,24 +568,6 @@ upstream:
         capabilities:
           drop:
             - ALL
-    startupProbe: # Allow up to 30 minutes for the container to finish any pending DB migration. Once the startup probe succeeds the liveness- and readiness probes get activated.
-      initialDelaySeconds: 0 # Init container ensures PostgreSQL is ready before main container starts
-      periodSeconds: 10
-      timeoutSeconds: 1
-      failureThreshold: 180
-      path: /
-    livenessProbe:
-      initialDelaySeconds: 0
-      periodSeconds: 60
-      timeoutSeconds: 1
-      failureThreshold: 6
-      path: /
-    readinessProbe:
-      initialDelaySeconds: 0
-      periodSeconds: 60
-      timeoutSeconds: 1
-      failureThreshold: 6
-      path: /
     imagePullSecrets:
       # -- The base64 encoded dockerconfigjson
       secret: ""
@@ -588,7 +691,9 @@ upstream:
     properties:
       override: false
       data: null # specify a list of key and values to override default nexus.properties
-    extraLabels: {}
+    # -- Add app label for Prometheus ServiceMonitor compatibility
+    extraLabels:
+      app: nxrm-ha
     extraSelectorLabels: {}
 
 # PostgreSQL subchart configuration
@@ -607,7 +712,7 @@ postgresql:
   image:
     registry: registry1.dso.mil
     repository: ironbank/opensource/postgres/postgresql
-    tag: "16.9"
+    tag: "16"
     pullPolicy: IfNotPresent
   primary:
     # Pro License HA Configuration:
